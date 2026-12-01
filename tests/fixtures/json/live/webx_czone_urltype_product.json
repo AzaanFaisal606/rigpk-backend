@@ -1,0 +1,31 @@
+{
+ "status": "success",
+ "message": "",
+ "data": {
+  "pageTypeID": "3",
+  "pageType": "product",
+  "itemID": "2462447",
+  "redirectURL": "",
+  "statusCode": "0",
+  "isActive": "1",
+  "breadcrumbs": [
+   {
+    "name": "Home",
+    "url": "/"
+   },
+   {
+    "name": "Motherboards",
+    "url": "/motherboards-pakistan-ppt.157.aspx"
+   },
+   {
+    "name": "AMD AM4 Socket",
+    "url": "/motherboards-amd-am4-socket-pakistan-pt.474.aspx"
+   },
+   {
+    "name": "MSI B450M-A PRO MAX II AMD AM4 Motherboard | DDR4 Boost, Supports AMD Ryzen™ 5000 Series",
+    "url": ""
+   }
+  ],
+  "seoMeta": null
+ }
+}

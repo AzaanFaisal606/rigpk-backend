@@ -1,0 +1,86 @@
+{
+ "id": 7407744614467,
+ "title": "Intel Core i9-14900KF Processor - Tray",
+ "handle": "intel®-core™-i9-14900kf-desktop-processor-tray",
+ "description": "<div id=\"divProductDesc\" name=\"product-productdesc\" class=\"details-description\">Newly optimized hybrid architecture and industry-leading technology enable you to go beyond gaming and creation.1 From progressing in-game to advancing in real life, Intel empowers you to be your best self.</div>\n<div class=\"col-lg-7 col-md-7 col-sm-12 col-xs-12 no-padding\">\n<div class=\"col-lg-12 col-md-12 col-sm-12 col-xs-12 no-padding product-properties margin-top-10\">\n<div id=\"divProductHighlights\" name=\"product-highlights\" class=\"details-description no-margin\">\n<ul id=\"ulHighlights\" class=\"highlights text-left\">\n<li>Total Cores: 24</li>\n<li>Total Threads: 32</li>\n<li>Turbo Frequency: 6 GHz</li>\n<li>36 MB Intel Smart Cache</li>\n</ul>\n<p><a href=\"https://www.intel.com/content/www/us/en/products/sku/236787/intel-core-i9-processor-14900kf-36m-cache-up-to-6-00-ghz/specifications.html\" id=\"anWebLink\" rel=\"nofollow\" target=\"_blank\">View details on manufacturer's website</a></p>\n<h1>Intel Core i9-14900KF Processor - Tray Price in Pakistan</h1>\n<p><b>Designed for the needs of today’s gamers.</b></p>\n<p>Newly optimized hybrid architecture and industry-leading technology enable you to go beyond gaming and creation.1 From progressing in-game to advancing in real life, Intel empowers you to be your best self.</p>\n<p>Performance-cores – Unleashes the capability to optimize the latest games and gaming software.</p>\n<p>Efficient-cores – Provides multitasking power to work, play, and most importantly game together</p>\n<p><b>Overclock with ease</b></p>\n<p>Customize your performance to meet your precise needs with the Intel Extreme Tuning Utility.</p>\n<p><b>Game smarter</b></p>\n<p>Expanded Intel Smart Cache sizes accelerate your processor for stable gameplay and higher, more consistent FPS.</p>\n<p><b>Power your imagination.</b></p>\n<p>Performance hybrid architecture can easily run streaming software in the background while prioritizing gameplay</p>\n<p>Intel Thread Director dynamically assigns tasks so you can do it all without slowing down</p>\n<p><b>Realize your dream build</b></p>\n<p>Intel Core processors offer versatility with support for:</p>\n<p>· 600 or 700 series motherboards</p>\n<p>· DDR4 or DDR5 memory4</p>\n<p>· Up to PCIe Gen 5 components6</p>\n<p>· Up to Wi-Fi 7 networks</p>\n</div>\n</div>\n</div>",
+ "published_at": "2025-04-26T16:41:03+05:00",
+ "created_at": "2025-04-26T16:41:03+05:00",
+ "vendor": "Intel",
+ "type": "",
+ "tags": [],
+ "price": 10800000,
+ "price_min": 10800000,
+ "price_max": 10800000,
+ "available": true,
+ "price_varies": false,
+ "compare_at_price": null,
+ "compare_at_price_min": 0,
+ "compare_at_price_max": 0,
+ "compare_at_price_varies": false,
+ "variants": [
+  {
+   "id": 42247887093827,
+   "title": "Default Title",
+   "option1": "Default Title",
+   "option2": null,
+   "option3": null,
+   "sku": "",
+   "requires_shipping": true,
+   "taxable": true,
+   "featured_image": null,
+   "available": true,
+   "name": "Intel Core i9-14900KF Processor - Tray",
+   "public_title": null,
+   "options": [
+    "Default Title"
+   ],
+   "price": 10800000,
+   "weight": 0,
+   "compare_at_price": null,
+   "inventory_management": "shopify",
+   "barcode": null,
+   "quantity_rule": {
+    "min": 1,
+    "max": null,
+    "increment": 1
+   },
+   "quantity_price_breaks": [],
+   "requires_selling_plan": false,
+   "selling_plan_allocations": []
+  }
+ ],
+ "images": [
+  "//cdn.shopify.com/s/files/1/0589/8049/9523/files/Intel-Core-i9-14900KF-Desktop-Processor-Tray-PakByte-Computers-25946031554627.jpg?v=1753671412"
+ ],
+ "featured_image": "//cdn.shopify.com/s/files/1/0589/8049/9523/files/Intel-Core-i9-14900KF-Desktop-Processor-Tray-PakByte-Computers-25946031554627.jpg?v=1753671412",
+ "options": [
+  {
+   "name": "Title",
+   "position": 1,
+   "values": [
+    "Default Title"
+   ]
+  }
+ ],
+ "url": "/products/intel%C2%AE-core%E2%84%A2-i9-14900kf-desktop-processor-tray",
+ "media": [
+  {
+   "alt": "Intel® Core™ i9-14900KF Desktop Processor Tray - PakByte Computers  ",
+   "id": 25946031554627,
+   "position": 1,
+   "preview_image": {
+    "aspect_ratio": 1.0,
+    "height": 225,
+    "width": 225,
+    "src": "https://cdn.shopify.com/s/files/1/0589/8049/9523/files/Intel-Core-i9-14900KF-Desktop-Processor-Tray-PakByte-Computers-25946031554627.jpg?v=1753671412"
+   },
+   "aspect_ratio": 1.0,
+   "height": 225,
+   "media_type": "image",
+   "src": "https://cdn.shopify.com/s/files/1/0589/8049/9523/files/Intel-Core-i9-14900KF-Desktop-Processor-Tray-PakByte-Computers-25946031554627.jpg?v=1753671412",
+   "width": 225
+  }
+ ],
+ "requires_selling_plan": false,
+ "selling_plan_groups": []
+}

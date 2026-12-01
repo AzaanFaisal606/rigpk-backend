@@ -1,0 +1,14 @@
+{
+ "status": "success",
+ "message": "",
+ "data": {
+  "pageTypeID": null,
+  "pageType": null,
+  "itemID": null,
+  "redirectURL": null,
+  "statusCode": null,
+  "isActive": null,
+  "breadcrumbs": null,
+  "seoMeta": null
+ }
+}

@@ -1,0 +1,102 @@
+{
+ "status": "success",
+ "message": "",
+ "data": {
+  "productID": "1947898",
+  "productName": "Galax GeForce RTX 4060 EX 1-Click OC 8GB Graphics Card",
+  "productDesc": "Featuring 3072 CUDA cores and a 17Gbps 8GB 128-bit GDDR6 memory, the dual fan GeForce RTX 4060 EX is equipped with the exclusive WINGS fan blade and Extreme Cooling System that enhances the overall heat dissipation, airflow and air pressure of the graphics card.",
+  "productHighlights": "Exclusive Fan Blade WINGS_Silent Extreme Technology_4th Generation Tensor Cores_3rd Generation RT Cores",
+  "productURL": "/product/galax-rtx-4060-ex-oc-8gb-graphics-card",
+  "affiliateURL": "",
+  "imageFile": "https://static.store-cdn.com/files/19643/Images/galax-rtx-4060-ex-8gb-gpu-price-in-pakistan-1-19643-0-050124054404938.png",
+  "thumbnailFile": "https://static.store-cdn.com/files/19643/Images/Thumbnails/galax-rtx-4060-ex-8gb-gpu-price-in-pakistan-1-19643-0-050124054404938.png",
+  "productNote": "",
+  "productStock": {
+   "stockStatusID": "2",
+   "stockStatus": "outofstock",
+   "availability": "Out of Stock",
+   "availableQuantity": "1",
+   "soldQuantity": "0",
+   "inventoryTracking": "0",
+   "isNoStockSale": "0"
+  },
+  "productPrice": {
+   "price": "99499.00",
+   "listPrice": "0.00",
+   "discount": "",
+   "isHidePrice": "0",
+   "hidePriceMessage": "",
+   "isDeal": "0",
+   "dealStartDate": "",
+   "dealEndDate": ""
+  },
+  "productImages": [
+   {
+    "productImageID": "4147986",
+    "mediaType": "image",
+    "isMain": "1",
+    "priority": "0",
+    "imageFile": "https://static.store-cdn.com/files/19643/Images/galax-rtx-4060-ex-8gb-gpu-price-in-pakistan-1-19643-0-050124054404938.png",
+    "thumbnailFile": "https://static.store-cdn.com/files/19643/Images/Thumbnails/galax-rtx-4060-ex-8gb-gpu-price-in-pakistan-1-19643-0-050124054404938.png"
+   },
+   {
+    "productImageID": "4147984",
+    "mediaType": "image",
+    "isMain": "0",
+    "priority": "1",
+    "imageFile": "https://static.store-cdn.com/files/19643/Images/galax-rtx-4060-ex-8gb-gpu-price-in-pakistan-3-19643-0-050124054401959.png",
+    "thumbnailFile": "https://static.store-cdn.com/files/19643/Images/Thumbnails/galax-rtx-4060-ex-8gb-gpu-price-in-pakistan-3-19643-0-050124054401959.png"
+   },
+   {
+    "productImageID": "4147985",
+    "mediaType": "image",
+    "isMain": "0",
+    "priority": "2",
+    "imageFile": "https://static.store-cdn.com/files/19643/Images/galax-rtx-4060-ex-8gb-gpu-price-in-pakistan-4-19643-0-050124054401884.png",
+    "thumbnailFile": "https://static.store-cdn.com/files/19643/Images/Thumbnails/galax-rtx-4060-ex-8gb-gpu-price-in-pakistan-4-19643-0-050124054401884.png"
+   },
+   {
+    "productImageID": "4147983",
+    "mediaType": "image",
+    "isMain": "0",
+    "priority": "3",
+    "imageFile": "https://static.store-cdn.com/files/19643/Images/galax-rtx-4060-ex-8gb-gpu-price-in-pakistan-2-19643-0-050124054402701.png",
+    "thumbnailFile": "https://static.store-cdn.com/files/19643/Images/Thumbnails/galax-rtx-4060-ex-8gb-gpu-price-in-pakistan-2-19643-0-050124054402701.png"
+   }
+  ],
+  "productMeta": {
+   "metaTitle": "Galax GeForce RTX 4060 EX 1-Click OC 8GB | Graphics Card | Price in Pakistan",
+   "metaDesc": "Galax GeForce RTX 4060 EX 1-Click OC 8GB Graphics Card. Featuring 3072 CUDA cores and a 17Gbps 8GB 128-bit GDDR6 memory, the dual fan GeForce RTX 4060 EX is equipped with the exclusive WINGS fan blade and Extreme Cooling System that enhances the overall heat dissipation, airflow and air pressure of the graphics card.",
+   "metaKeywords": "Galax, RTX, 4060, EX, price in pakistan, OC, 8GB, GPU, Graphics Card, 46NSL8MD8MEX",
+   "metaImage": "https://static.store-cdn.com/files/19643/Images/galax-rtx-4060-ex-8gb-gpu-price-in-pakistan-1-19643-0-050124054404938.png"
+  },
+  "productRating": {
+   "isRating": "1",
+   "rating": "0.0",
+   "ratingCount": "0",
+   "reviewCount": "0",
+   "recommendedCount": "0"
+  },
+  "productFields": {
+   "sku": "46NSL8MD8MEX",
+   "categoryName": "Graphics Cards (GPU)",
+   "vendorName": "Galax",
+   "warranty": "10 - Months Local",
+   "manufacturerURL": "https://www.galax.com/en/graphics-card/ex-series/geforce-rtx-4060-ex.html",
+   "customFields": []
+  },
+  "productChart": {
+   "productChartName": "",
+   "productChartImage": ""
+  },
+  "productDocuments": [],
+  "productOptions": null,
+  "productVariants": null,
+  "productAddons": null,
+  "isVariant": "0",
+  "isAddon": "0",
+  "isRating": "1",
+  "isProductContent": "1",
+  "isSpecification": "0"
+ }
+}

@@ -1,0 +1,94 @@
+{
+ "status": "success",
+ "message": "",
+ "data": {
+  "productID": "2509147",
+  "productName": "Gigabyte A520M K V2 Motherboard, AMD A520, PCIe Gen3 x4 M.2, Dual Channel DDR4, GbE LAN, 8-Channel HD Audio, HDMI and D-Sub, AM4",
+  "productDesc": "A compact Gigabyte A520M K V2 motherboard offering AMD A520 chipset, fast PCIe Gen3 x4 M.2 support, dual channel DDR4, GbE LAN, and 8-channel HD audio for Ryzen processors.",
+  "productHighlights": "AMD A520 Chipset, Supports AMD Ryzen 5000 and 3000 Series_Dual Channel ECC and Non-ECC DDR4, 2 DIMMs_PCIe Gen3 x4 M.2 With PCIe NVMe and SATA Mode Support_GbE LAN, 8-Channel HD Audio, HDMI and D-Sub Outputs",
+  "productURL": "/motherboards-amd-am4-socket-gigabyte-a520m-k-v2-motherboard-amd-a520-pcie-gen3-x4-m-2-dual-channel-ddr4-gbe-lan-8-channel-hd-audio-hdmi-and-d-sub-am4-pakistan-p.19957.aspx",
+  "affiliateURL": "",
+  "imageFile": "https://static.webx.pk/files/87161/Images/czone.com.pk-7-1540-19957-101225074441-87161-2509147-231225061903.webp",
+  "thumbnailFile": "https://static.webx.pk/files/87161/Images/Thumbnails/czone.com.pk-7-1540-19957-101225074441-87161-2509147-231225061903.webp",
+  "productNote": "",
+  "productStock": {
+   "stockStatusID": "1",
+   "stockStatus": "instock",
+   "availability": "In Stock",
+   "availableQuantity": "3",
+   "soldQuantity": "5",
+   "inventoryTracking": "1",
+   "isNoStockSale": "0"
+  },
+  "productPrice": {
+   "price": "19990.00",
+   "listPrice": "0.00",
+   "discount": "",
+   "isHidePrice": "0",
+   "hidePriceMessage": "",
+   "isDeal": "0",
+   "dealStartDate": "",
+   "dealEndDate": ""
+  },
+  "productImages": [
+   {
+    "productImageID": "5305085",
+    "mediaType": "image",
+    "isMain": "1",
+    "priority": "1",
+    "imageFile": "https://static.webx.pk/files/87161/Images/czone.com.pk-7-1540-19957-101225074441-87161-2509147-231225061903.webp",
+    "thumbnailFile": "https://static.webx.pk/files/87161/Images/Thumbnails/czone.com.pk-7-1540-19957-101225074441-87161-2509147-231225061903.webp"
+   },
+   {
+    "productImageID": "5305086",
+    "mediaType": "image",
+    "isMain": "0",
+    "priority": "1",
+    "imageFile": "https://static.webx.pk/files/87161/Images/czone.com.pk-6-1540-19957-101225074441-87161-2509147-231225061911.webp",
+    "thumbnailFile": "https://static.webx.pk/files/87161/Images/Thumbnails/czone.com.pk-6-1540-19957-101225074441-87161-2509147-231225061911.webp"
+   },
+   {
+    "productImageID": "5305087",
+    "mediaType": "image",
+    "isMain": "0",
+    "priority": "1",
+    "imageFile": "https://static.webx.pk/files/87161/Images/czone.com.pk-8-1540-19957-101225074442-87161-2509147-231225061918.webp",
+    "thumbnailFile": "https://static.webx.pk/files/87161/Images/Thumbnails/czone.com.pk-8-1540-19957-101225074442-87161-2509147-231225061918.webp"
+   }
+  ],
+  "productMeta": {
+   "metaTitle": "Gigabyte A520M K V2 Motherboard Price in Pakistan",
+   "metaDesc": "Buy Gigabyte A520M K V2 Motherboard with AMD A520 chipset, PCIe Gen3 x4 M.2, DDR4 support, GbE LAN, and 8-channel HD audio at the best price in Pakistan.",
+   "metaKeywords": "",
+   "metaImage": "https://static.webx.pk/files/87161/Images/czone.com.pk-7-1540-19957-101225074441-87161-2509147-231225061903.webp"
+  },
+  "productRating": {
+   "isRating": "1",
+   "rating": "0.0",
+   "ratingCount": "0",
+   "reviewCount": "0",
+   "recommendedCount": "0"
+  },
+  "productFields": {
+   "sku": "889523036112",
+   "categoryName": "AMD AM4 Socket",
+   "vendorName": "Gigabyte",
+   "warranty": "1 - Year Warranty",
+   "manufacturerURL": "https://www.gigabyte.com/Motherboard/A520M-K-V2-rev-11",
+   "customFields": []
+  },
+  "productChart": {
+   "productChartName": "",
+   "productChartImage": ""
+  },
+  "productDocuments": [],
+  "productOptions": null,
+  "productVariants": null,
+  "productAddons": null,
+  "isVariant": "0",
+  "isAddon": "0",
+  "isRating": "1",
+  "isProductContent": "1",
+  "isSpecification": "0"
+ }
+}

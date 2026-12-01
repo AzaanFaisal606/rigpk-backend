@@ -1,0 +1,118 @@
+{
+ "status": "success",
+ "message": "",
+ "data": {
+  "productID": "2645641",
+  "productName": "ASUS PRIME A520M-K Micro ATX Motherboard, AMD A520 Chipset, AM4 Socket, 2 DIMM Up To 64GB DDR4, M.2 And 4x SATA 6Gbps, 1Gb Ethernet, HDMI 2.1 4K@60Hz And D-Sub, USB 3.2 Gen 1 Type-A",
+  "productDesc": "Build a reliable Ryzen desktop with an AM4 motherboard that keeps essentials simple while still giving you fast storage and modern USB. If you want a compact micro ATX setup with M.2, 1Gb Ethernet, and HDMI 2.1 4K@60Hz, this is a practical choice.",
+  "productHighlights": "AM4 Socket for Ryzen 5000/5000G/4000G/3000/3000G_2 DIMM, Up To 64GB DDR4 5100(O.C.) Dual Channel_1x M.2 Socket 3 and 4x SATA 6Gb/s, RAID 0/1/10_HDMI 2.1 4K@60Hz and D-Sub, Realtek 1Gb Ethernet",
+  "productURL": "/asus-prime-a520m-k",
+  "affiliateURL": "",
+  "imageFile": "https://static.webx.pk/files/87161/Images/czone-20260723075455-87161-0-230726075508088.webp",
+  "thumbnailFile": "https://static.webx.pk/files/87161/Images/Thumbnails/czone-20260723075455-87161-0-230726075508088.webp",
+  "productNote": "",
+  "productStock": {
+   "stockStatusID": "2",
+   "stockStatus": "outofstock",
+   "availability": "Out of Stock",
+   "availableQuantity": "0",
+   "soldQuantity": "2",
+   "inventoryTracking": "1",
+   "isNoStockSale": "0"
+  },
+  "productPrice": {
+   "price": "19800.00",
+   "listPrice": "0.00",
+   "discount": "",
+   "isHidePrice": "0",
+   "hidePriceMessage": "",
+   "isDeal": "0",
+   "dealStartDate": "",
+   "dealEndDate": ""
+  },
+  "productImages": [
+   {
+    "productImageID": "5747060",
+    "mediaType": "image",
+    "isMain": "1",
+    "priority": "1",
+    "imageFile": "https://static.webx.pk/files/87161/Images/czone-20260723075455-87161-0-230726075508088.webp",
+    "thumbnailFile": "https://static.webx.pk/files/87161/Images/Thumbnails/czone-20260723075455-87161-0-230726075508088.webp"
+   },
+   {
+    "productImageID": "5747061",
+    "mediaType": "image",
+    "isMain": "0",
+    "priority": "2",
+    "imageFile": "https://static.webx.pk/files/87161/Images/czone-20260723075505-87161-0-230726075513339.webp",
+    "thumbnailFile": "https://static.webx.pk/files/87161/Images/Thumbnails/czone-20260723075505-87161-0-230726075513339.webp"
+   },
+   {
+    "productImageID": "5747062",
+    "mediaType": "image",
+    "isMain": "0",
+    "priority": "3",
+    "imageFile": "https://static.webx.pk/files/87161/Images/czone-20260723075503-87161-0-230726075513921.webp",
+    "thumbnailFile": "https://static.webx.pk/files/87161/Images/Thumbnails/czone-20260723075503-87161-0-230726075513921.webp"
+   },
+   {
+    "productImageID": "5747063",
+    "mediaType": "image",
+    "isMain": "0",
+    "priority": "4",
+    "imageFile": "https://static.webx.pk/files/87161/Images/czone-20260723075501-87161-0-230726075514193.webp",
+    "thumbnailFile": "https://static.webx.pk/files/87161/Images/Thumbnails/czone-20260723075501-87161-0-230726075514193.webp"
+   },
+   {
+    "productImageID": "5747064",
+    "mediaType": "image",
+    "isMain": "0",
+    "priority": "5",
+    "imageFile": "https://static.webx.pk/files/87161/Images/czone-20260723075459-87161-0-230726075514506.webp",
+    "thumbnailFile": "https://static.webx.pk/files/87161/Images/Thumbnails/czone-20260723075459-87161-0-230726075514506.webp"
+   },
+   {
+    "productImageID": "5747065",
+    "mediaType": "image",
+    "isMain": "0",
+    "priority": "6",
+    "imageFile": "https://static.webx.pk/files/87161/Images/czone-20260723075457-87161-0-230726075515151.webp",
+    "thumbnailFile": "https://static.webx.pk/files/87161/Images/Thumbnails/czone-20260723075457-87161-0-230726075515151.webp"
+   }
+  ],
+  "productMeta": {
+   "metaTitle": "ASUS PRIME A520M-K Price in Pakistan",
+   "metaDesc": "Buy ASUS PRIME A520M-K at best prices in Pakistan | Computer Zone | www.czone.com.pk | Fast Shipping to Karachi, Lahore and Islamabad AM4 socket, AMD A520, Micro ATX, 2 DIMM up to 64GB DDR4, M.2 and 4x SATA 6Gb/s, 1Gb Ethernet, HDMI 2.1 4K@60Hz.",
+   "metaKeywords": "",
+   "metaImage": "https://static.webx.pk/files/87161/Images/czone-20260723075455-87161-0-230726075508088.webp"
+  },
+  "productRating": {
+   "isRating": "1",
+   "rating": "0.0",
+   "ratingCount": "0",
+   "reviewCount": "0",
+   "recommendedCount": "0"
+  },
+  "productFields": {
+   "sku": "192876826928",
+   "categoryName": "AMD AM4 Socket",
+   "vendorName": "Asus",
+   "warranty": "1 - Year Warranty",
+   "manufacturerURL": "",
+   "customFields": []
+  },
+  "productChart": {
+   "productChartName": "",
+   "productChartImage": ""
+  },
+  "productDocuments": [],
+  "productOptions": null,
+  "productVariants": null,
+  "productAddons": null,
+  "isVariant": "0",
+  "isAddon": "0",
+  "isRating": "1",
+  "isProductContent": "1",
+  "isSpecification": "0"
+ }
+}

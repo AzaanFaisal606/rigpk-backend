@@ -1,0 +1,102 @@
+{
+ "status": "success",
+ "message": "",
+ "data": {
+  "productID": "946876",
+  "productName": "Asus GeForce GT 730 2GB Graphics Card",
+  "productDesc": "GT 730 is the fantastic graphics card from ASUS. Engineered with a highly-efficient 0dB thermal design, it dissipates heat in complete silence — making GT 730 the perfect choice for your slimline home-theater PC (HTPC) build.\n• Silent passive cooling means true 0dB\n• Auto-Extreme Technology\n• GPU Tweak II provides intuitive performance tweaking\n• With I/O port brackets",
+  "productHighlights": "",
+  "productURL": "/product/asus-geforce-gt-730-2gb-graphics-card",
+  "affiliateURL": "",
+  "imageFile": "https://static.store-cdn.com/files/19643/Images/white-81uxgyoexel.-ac-sl1500--19643-0-010722021122838.jpg",
+  "thumbnailFile": "https://static.store-cdn.com/files/19643/Images/Thumbnails/white-81uxgyoexel.-ac-sl1500--19643-0-010722021122838.jpg",
+  "productNote": "",
+  "productStock": {
+   "stockStatusID": "1",
+   "stockStatus": "instock",
+   "availability": "In Stock",
+   "availableQuantity": "1",
+   "soldQuantity": "5",
+   "inventoryTracking": "0",
+   "isNoStockSale": "0"
+  },
+  "productPrice": {
+   "price": "14999.00",
+   "listPrice": "0.00",
+   "discount": "",
+   "isHidePrice": "0",
+   "hidePriceMessage": "",
+   "isDeal": "0",
+   "dealStartDate": "",
+   "dealEndDate": ""
+  },
+  "productImages": [
+   {
+    "productImageID": "2304704",
+    "mediaType": "image",
+    "isMain": "1",
+    "priority": "1",
+    "imageFile": "https://static.store-cdn.com/files/19643/Images/white-81uxgyoexel.-ac-sl1500--19643-0-010722021122838.jpg",
+    "thumbnailFile": "https://static.store-cdn.com/files/19643/Images/Thumbnails/white-81uxgyoexel.-ac-sl1500--19643-0-010722021122838.jpg"
+   },
+   {
+    "productImageID": "2304701",
+    "mediaType": "image",
+    "isMain": "0",
+    "priority": "2",
+    "imageFile": "https://static.store-cdn.com/files/19643/Images/71nxcjxbdql.-ac-sl1500--19643-0-010722021121417.jpg",
+    "thumbnailFile": "https://static.store-cdn.com/files/19643/Images/Thumbnails/71nxcjxbdql.-ac-sl1500--19643-0-010722021121417.jpg"
+   },
+   {
+    "productImageID": "2304702",
+    "mediaType": "image",
+    "isMain": "0",
+    "priority": "3",
+    "imageFile": "https://static.store-cdn.com/files/19643/Images/71-yklyle4l.-ac-sl1500--19643-0-010722021121999.jpg",
+    "thumbnailFile": "https://static.store-cdn.com/files/19643/Images/Thumbnails/71-yklyle4l.-ac-sl1500--19643-0-010722021121999.jpg"
+   },
+   {
+    "productImageID": "2304703",
+    "mediaType": "image",
+    "isMain": "0",
+    "priority": "4",
+    "imageFile": "https://static.store-cdn.com/files/19643/Images/71zkbzm5mnl.-ac-sl1500--19643-0-010722021121969.jpg",
+    "thumbnailFile": "https://static.store-cdn.com/files/19643/Images/Thumbnails/71zkbzm5mnl.-ac-sl1500--19643-0-010722021121969.jpg"
+   }
+  ],
+  "productMeta": {
+   "metaTitle": "Asus GeForce GT 730 | 2GB Graphics Card",
+   "metaDesc": "Asus GeForce GT 730 2GB Graphics Card. GT 730 is the fantastic graphics card from ASUS. Engineered with a highly-efficient 0dB thermal design, it dissipates heat in complete silence — making GT 730 the perfect choice for your slimline home-theater PC (HTPC) build.\n• Silent passive cooling means true 0dB\n• Auto-Extreme Technology\n• GPU Tweak II provides intuitive performance tweaking\n• With I/O port brackets",
+   "metaKeywords": "Asus, GeForce, GT, 730, 2GB, Graphics, Card, at, best, price, in, pakistan, gt730, 2g, 2, gb, g, nvidia, graphic, gpu, brand, new, sealed, with, local, warranty, gaming",
+   "metaImage": "https://static.store-cdn.com/files/19643/Images/white-81uxgyoexel.-ac-sl1500--19643-0-010722021122838.jpg"
+  },
+  "productRating": {
+   "isRating": "1",
+   "rating": "0.0",
+   "ratingCount": "0",
+   "reviewCount": "0",
+   "recommendedCount": "0"
+  },
+  "productFields": {
+   "sku": "GT730-SL-2GD5-BRK",
+   "categoryName": "Graphics Cards (GPU)",
+   "vendorName": "Asus",
+   "warranty": "1 - Year Local",
+   "manufacturerURL": "https://www.asus.com/Motherboards-Components/Graphics-Cards/ASUS/GT730-SL-2GD5-BRK/",
+   "customFields": []
+  },
+  "productChart": {
+   "productChartName": "",
+   "productChartImage": ""
+  },
+  "productDocuments": [],
+  "productOptions": null,
+  "productVariants": null,
+  "productAddons": null,
+  "isVariant": "0",
+  "isAddon": "0",
+  "isRating": "1",
+  "isProductContent": "1",
+  "isSpecification": "0"
+ }
+}

@@ -1,0 +1,23 @@
+{
+ "status": "success",
+ "message": "",
+ "data": {
+  "pageTypeID": "1",
+  "pageType": "category",
+  "itemID": "4336084",
+  "redirectURL": "",
+  "statusCode": "0",
+  "isActive": "1",
+  "breadcrumbs": [
+   {
+    "name": "Home",
+    "url": "/"
+   },
+   {
+    "name": "Motherboards",
+    "url": "/motherboards-pakistan-ppt.157.aspx"
+   }
+  ],
+  "seoMeta": null
+ }
+}

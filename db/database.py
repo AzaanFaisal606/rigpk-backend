@@ -40,6 +40,7 @@ import json
 from scrapers import details as _details
 from scrapers.spec_extractor import extract_specs
 from db.tokenize import MAX_SEARCH_TOKENS, normalize_name, search_tokens  # noqa: F401
+from db.accounts import AccountsMixin
 
 # Load repo-root .env (local dev) so TURSO_*/DB_PATH are available. override=False
 # so real environment vars (CI GitHub secrets, Render env) always win over .env.
@@ -433,6 +434,7 @@ _PRICE_CHUNK = 500        #  3 params/row ->  1,500 params
 _QUARANTINE_CHUNK = 200   #  7 params/row ->  1,400 params
 _DETAILS_CHUNK = 25       #  7 params/row; small because `raw` can be ~20KB, keeps a statement well under 1MB
 _DETAILS_READ_CHUNK = 500  # ids per IN (...) lookup
+_TRENDS_CHUNK = 100       # 14 params/row ->  1,400 params
 
 
 def _chunks(seq: list, n: int):
@@ -606,7 +608,7 @@ class _NoCommitConnection:
         return self._wrapped.__exit__(*exc)
 
 
-class Database:
+class Database(AccountsMixin):
     def __init__(
         self,
         path: str | Path | None = None,
@@ -2012,17 +2014,21 @@ class Database:
         # single statement inside a transaction must never be replayed alone.
         def _write():
             self._conn.execute("DELETE FROM price_trends")
-            self._conn.executemany(
-                """
-                INSERT INTO price_trends
-                    (category, group_type, group_key, scrape_date,
-                     sample_count, used_count, center_price, method,
-                     min_price, max_price, basket_size,
-                     median_price, low_price, high_price)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                records,
-            )
+            # Chunked multi-row INSERTs: executemany is one round trip per
+            # row against Turso, and 1.5k rows from a high-latency link ran
+            # past 20 minutes (and once lost the stream mid-write).
+            for chunk in _chunks(records, _TRENDS_CHUNK):
+                self._conn.execute(
+                    f"""
+                    INSERT INTO price_trends
+                        (category, group_type, group_key, scrape_date,
+                         sample_count, used_count, center_price, method,
+                         min_price, max_price, basket_size,
+                         median_price, low_price, high_price)
+                    VALUES {_values_clause(len(chunk), 14)}
+                    """,
+                    [v for row in chunk for v in row],
+                )
 
         self._transact(_write)
         return len(records)
