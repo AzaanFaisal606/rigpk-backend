@@ -392,10 +392,12 @@ _MIN_PRICE: dict[str, int] = {
 # the biggest single reason: measured on the live catalogue, 63 of 93 visible
 # multi-point series (68%) were perfectly flat inside the last 5 buckets, vs
 # 27 of 101 (27%) over full history. The movement is real, it is just older
-# than five weeks — the recent tail happens to be quiet. 10 covers every
-# bucket currently held (cpu/gpu 10, ram 8) and still leaves ~32px between
-# points on a 300px sparkline, so the hover targets stay usable.
-_TREND_MAX_DATES = 10
+# than five weeks — the recent tail happens to be quiet. Raised to 14 on
+# 2026-12-01 for a longer visible history; that leaves ~22px between points
+# on a 300px sparkline, so the hover targets (full-height columns) stay
+# usable. The row-read cost doesn't change: the category filter reads the
+# same rows, the window only drops some after.
+_TREND_MAX_DATES = 14
 
 
 def _blocked_by(name: str, category: str) -> Optional[str]:
