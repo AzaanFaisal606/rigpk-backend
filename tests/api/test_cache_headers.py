@@ -20,7 +20,12 @@ def test_read_endpoints_are_cacheable(client, path, expected_max_age):
 
 def test_search_index_keeps_its_own_header(client):
     cc = client.get("/api/search-index?category=gpu").headers["Cache-Control"]
-    assert "max-age=3600" in cc and "stale-while-revalidate" in cc
+    assert cc == "public, max-age=3600, stale-while-revalidate=3600"
+
+
+@pytest.mark.parametrize("path", ["/api/parts/1", "/api/parts/1/details"])
+def test_stock_is_never_served_stale(client, path):
+    assert client.get(path).headers["Cache-Control"] == "public, max-age=300"
 
 
 def test_writes_are_never_cached(client):

@@ -35,7 +35,7 @@ import secrets
 import string
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Optional, Sequence
+from typing import NamedTuple, Optional, Sequence
 import json
 from scrapers import details as _details
 from scrapers.spec_extractor import extract_specs
@@ -369,6 +369,11 @@ def _route_category(name: str, category: str) -> str:
     return category
 
 
+def routed_categories(categories: set[str]) -> set[str]:
+    """`categories` plus those _route_category() fills from them."""
+    return categories | {"hdd"} if "ssd" in categories else set(categories)
+
+
 # Minimum sane price in PKR per category.
 # Items below these thresholds are accessories or price-parse errors, not real parts.
 _MIN_PRICE: dict[str, int] = {
@@ -435,6 +440,19 @@ _QUARANTINE_CHUNK = 200   #  7 params/row ->  1,400 params
 _DETAILS_CHUNK = 25       #  7 params/row; small because `raw` can be ~20KB, keeps a statement well under 1MB
 _DETAILS_READ_CHUNK = 500  # ids per IN (...) lookup
 _TRENDS_CHUNK = 100       # 14 params/row ->  1,400 params
+
+
+# What a delisted row gets, by the sweep or an expired hold.
+_DELIST = """is_active = 0,
+             held_since = NULL,
+             delisted_at = COALESCE(delisted_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+             updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"""
+
+
+class Sweep(NamedTuple):
+    swept: int      # delisted: unseen in a healthy category
+    expired: int    # delisted: unseen in a held one for too long
+    held: int       # newly marked
 
 
 def _chunks(seq: list, n: int):
@@ -767,6 +785,10 @@ class Database(AccountsMixin):
                 self._conn.execute(
                     f"ALTER TABLE {table} ADD COLUMN delisted_at TEXT DEFAULT NULL"
                 )
+            if "held_since" not in cols:
+                self._conn.execute(
+                    f"ALTER TABLE {table} ADD COLUMN held_since TEXT DEFAULT NULL"
+                )
         parts_cols = {
             r["name"]
             for r in self._conn.execute("PRAGMA table_info(parts)").fetchall()
@@ -836,7 +858,7 @@ class Database(AccountsMixin):
                 self._conn.execute(
                     f"ALTER TABLE price_trends ADD COLUMN {col} INTEGER DEFAULT NULL"
                 )
-        # One-time cleanup: an earlier revision of deactivate_unseen_* created
+        # One-time cleanup: an earlier revision of the sweep created
         # this as a shared scratch table, which is unsafe under overlapping
         # sweeps (cron + manual dispatch + heal rerun hitting the same DB).
         # Drop it if a prior run of that code left it behind.
@@ -964,6 +986,7 @@ class Database(AccountsMixin):
         """
         skipped = 0
         quarantined: list[tuple] = []
+        rejected: set[tuple[str, str]] = set()      # listed by the retailer, dropped by our guards
         cur = self._conn.cursor()
 
         # -- phase 1: filter and de-duplicate, no DB access ----------------
@@ -986,24 +1009,26 @@ class Database(AccountsMixin):
                 skipped += 1
                 continue
             p = {**p, "category": _route_category(p["name"], p["category"])}
-            min_price = _MIN_PRICE.get(p["category"])
-            if min_price is not None and price < min_price:
-                skipped += 1
-                quarantined.append((p["source"], p["name"], p["category"], price,
-                                    p.get("url"), f"min_price:{p['category']}:{min_price}"))
-                continue
-            rule = _blocked_by(p["name"], p["category"])
-            if rule:
-                skipped += 1
-                quarantined.append((p["source"], p["name"], p["category"], price,
-                                    p.get("url"), rule))
-                continue
             try:
                 source_id = _slug(p["url"])
             except ValueError as exc:
                 skipped += 1
                 quarantined.append((p["source"], p["name"], p["category"], price,
                                     p.get("url"), f"bad_url:{exc}"))
+                continue
+            min_price = _MIN_PRICE.get(p["category"])
+            if min_price is not None and price < min_price:
+                skipped += 1
+                quarantined.append((p["source"], p["name"], p["category"], price,
+                                    p.get("url"), f"min_price:{p['category']}:{min_price}"))
+                rejected.add((p["source"], source_id))
+                continue
+            rule = _blocked_by(p["name"], p["category"])
+            if rule:
+                skipped += 1
+                quarantined.append((p["source"], p["name"], p["category"], price,
+                                    p.get("url"), rule))
+                rejected.add((p["source"], source_id))
                 continue
 
             raw_specs = extract_specs(p["name"], p["category"])
@@ -1037,6 +1062,7 @@ class Database(AccountsMixin):
                 staged_details.pop(key, None)
                 skipped += 1
                 quarantined.append((row[0], row[2], row[3], row[9], row[4], f"duplicate_of:{kept[4]}"))
+                rejected.add(key)
 
         # -- phase 2: upsert parts, chunked, recovering the ids ------------
         #
@@ -1062,6 +1088,7 @@ class Database(AccountsMixin):
                     name_norm     = excluded.name_norm,
                     is_active     = 1,
                     delisted_at   = NULL,
+                    held_since    = NULL,
                     last_seen_at  = excluded.last_seen_at,
                     latest_price  = excluded.latest_price,
                     updated_at    = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
@@ -1136,6 +1163,7 @@ class Database(AccountsMixin):
 
         self._conn.commit()
         self._last_seen_ids = seen_ids
+        self._last_rejected = rejected
         return inserted
 
     def write_details(self, items: list[tuple[int, dict, str]]) -> int:
@@ -1237,7 +1265,7 @@ class Database(AccountsMixin):
             SELECT p.id, p.source, p.name, p.category, p.url, p.thumbnail_url,
                    p.specs, p.last_seen_at, p.latest_price, p.is_active,
                    json_extract(p.specs, '$.condition'),
-                   d.overview, d.highlights, d.specs
+                   d.overview, d.highlights, d.specs, p.held_since IS NOT NULL
             FROM parts p
             LEFT JOIN part_details d ON d.part_id = p.id
             WHERE p.id = ?
@@ -1250,7 +1278,7 @@ class Database(AccountsMixin):
             "id": r[0], "source": r[1], "name": r[2], "category": r[3], "url": r[4],
             "thumbnail_url": r[5], "specs": json.loads(r[6]) if r[6] else None,
             "last_seen_at": r[7], "price_pkr": r[8], "is_active": bool(r[9]),
-            "condition": r[10],
+            "condition": r[10], "stale": bool(r[14]),
             "details": {
                 "overview": r[11],
                 "highlights": json.loads(r[12]) if r[12] else [],
@@ -1356,59 +1384,99 @@ class Database(AccountsMixin):
         ).fetchall()
         return [dict(r) for r in rows]
 
-    def deactivate_unseen_parts(self, source: str) -> int:
+    def unseen_parts(self, source: str) -> list[dict]:
         """
-        Mark every part of `source` that the most recent upsert_products() call
-        did NOT see as inactive (is_active = 0). Inactive parts keep their rows
-        and full price history — they are only hidden from the site listings,
-        and flip back to active if the product reappears in a later scrape.
+        Active parts of `source` the last upsert_products() call did NOT see:
+        {id, source_id, url, category, rejected}, by id. `rejected` = the
+        retailer did list it, and our own guards (price floor, blocklist,
+        duplicate) dropped the row. Empty if that call saw nothing at all.
+        """
+        return self._unseen("parts", source)
 
-        Caller must gate this on a successful scrape: a source that returned 0
-        products (or raised) must NOT be swept, or a transient block would hide
-        its entire catalogue.
+    def sweep_parts(self, source: str, started: str, held: Optional[set[str]], hold_days: float) -> Sweep:
+        """
+        Settle every active part of `source` the most recent upsert_products()
+        call did NOT see. In a category not in `held` it is delisted
+        (is_active = 0): hidden from the site, rows and price history kept, and
+        back as soon as a later scrape sees it. In a held category (`held` None
+        = all of them) it stays up, marked held_since = `started`, until a run
+        that starts `hold_days` or more later; then it is delisted, too.
 
-        Returns the number of parts newly marked inactive.
+        `held` is the run's own (health.attempt + health.gate_sweep): a category
+        that could not be read, or that the retailer still sells, must be in it,
+        or a transient block would hide its entire catalogue.
+        """
+        return self._sweep("parts", source, started, held, hold_days)
 
+    # Set by the upserts, read by the sweep.
+    _last_seen_ids: dict[str, set[int]] = {}
+    _last_seen_prebuilt_ids: dict[str, set[int]] = {}
+    _last_rejected: set[tuple[str, str]] = set()
+
+    def _unseen(self, table: str, source: str, if_nothing_seen: bool = False) -> list[dict]:
+        seen = (self._last_seen_ids if table == "parts" else self._last_seen_prebuilt_ids).get(source, set())
+        if not seen and not if_nothing_seen:
+            return []
+        category = "category" if table == "parts" else "'prebuilt' AS category"
+        rows = self._conn.execute(
+            f"SELECT id, source_id, url, held_since, {category} FROM {table} "
+            "WHERE source = ? AND is_active = 1 ORDER BY id",
+            (source,),
+        ).fetchall()
+        return [
+            {"id": r["id"], "source_id": r["source_id"], "url": r["url"], "category": r["category"],
+             "held_since": r["held_since"],
+             "rejected": table == "parts" and (source, r["source_id"]) in self._last_rejected}
+            for r in rows if r["id"] not in seen
+        ]
+
+    def _sweep(self, table: str, source: str, started: str, held: Optional[set[str]], hold_days: float) -> Sweep:
+        """
         No scratch table: read this source's currently-active ids, subtract
         the seen-id set in Python, and UPDATE the (usually much smaller)
-        to-deactivate set in chunks of <=900 ids. Avoids both the
-        999-variable ceiling on a single IN(...) and any shared/global
-        table name that could collide between overlapping sweeps (weekly
-        cron, manual dispatch, self-heal rerun all hit the same remote DB).
+        unseen set in chunks of <=900 ids. Avoids both the 999-variable
+        ceiling on a single IN(...) and any shared/global table name that
+        could collide between overlapping sweeps (weekly cron, manual
+        dispatch, self-heal rerun all hit the same remote DB).
+
+        A run that saw nothing sweeps nothing: with everything held its rows
+        are only marked or expired, with anything less nothing happens.
         """
-        seen = getattr(self, "_last_seen_ids", {}).get(source, set())
-        if not seen:
-            return 0
+        seen_any = bool((self._last_seen_ids if table == "parts" else self._last_seen_prebuilt_ids).get(source))
+        cutoff = datetime.fromisoformat(started) - timedelta(days=hold_days)
 
         # Safe to redo whole (see _transact): the SELECT is inside the block,
-        # so a retry recomputes `to_deactivate` from the table as it stands
-        # and re-issues an UPDATE already guarded by `is_active = 1`.
-        def _sweep():
-            active_rows = self._conn.execute(
-                "SELECT id FROM parts WHERE source = ? AND is_active = 1",
-                (source,),
-            ).fetchall()
-            to_deactivate = [r["id"] for r in active_rows if r["id"] not in seen]
-            if not to_deactivate:
-                return 0
-            total = 0
-            for i in range(0, len(to_deactivate), 900):
-                chunk = to_deactivate[i : i + 900]
-                placeholders = ",".join("?" * len(chunk))
-                cur = self._conn.execute(
-                    f"""
-                    UPDATE parts SET is_active = 0,
-                                     delisted_at = COALESCE(delisted_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-                                     updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-                    WHERE is_active = 1
-                      AND id IN ({placeholders})
-                    """,
-                    chunk,
-                )
-                total += cur.rowcount
-            return total
+        # so a retry recomputes the ids from the table as it stands and
+        # re-issues UPDATEs already guarded by is_active / held_since.
+        def work() -> Sweep:
+            gone: list[int] = []
+            expired: list[int] = []
+            fresh: list[int] = []
+            for p in self._unseen(table, source, if_nothing_seen=held is None):
+                # Rejected: the retailer was read, and our own guards hide the row.
+                if (p["rejected"] and seen_any) or (held is not None and p["category"] not in held):
+                    gone.append(p["id"])
+                elif p["held_since"] is None:
+                    fresh.append(p["id"])
+                elif datetime.fromisoformat(p["held_since"]) <= cutoff:
+                    expired.append(p["id"])
+            return Sweep(
+                swept=self._update_ids(table, _DELIST, "is_active = 1", gone),
+                expired=self._update_ids(table, _DELIST, "is_active = 1", expired),
+                held=self._update_ids(table, "held_since = ?", "is_active = 1 AND held_since IS NULL",
+                                      fresh, started),
+            )
 
-        return self._transact(_sweep)
+        return self._transact(work)
+
+    def _update_ids(self, table: str, sets: str, guard: str, ids: list[int], *params) -> int:
+        total = 0
+        for chunk in _chunks(ids, 900):
+            total += self._conn.execute(
+                f"UPDATE {table} SET {sets} WHERE {guard} AND id IN ({','.join('?' * len(chunk))})",
+                [*params, *chunk],
+            ).rowcount
+        return total
 
     # ------------------------------------------------------------------
     # Scrape run log
@@ -1458,6 +1526,24 @@ class Database(AccountsMixin):
                     error,
                 ),
             )
+
+    def known_block(self, source: str, kind: str = "parts", days: int = 21) -> Optional[str]:
+        """
+        If `source` was already recorded as blocked in the last `days` days:
+        the date of its last ok run (what its rows date from), "" when it never
+        had one. None if it wasn't. Not just the previous run: zah is refreshed
+        locally between the CI runs that stay blocked.
+        """
+        since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+        row = self._conn.execute(
+            """
+            SELECT MAX(CASE WHEN error LIKE 'blocked:%' AND finished_at >= ? THEN 1 END) AS blocked,
+                   MAX(CASE WHEN ok = 1 THEN finished_at END) AS last_ok
+            FROM scrape_runs WHERE source = ? AND kind = ?
+            """,
+            (since, source, kind),
+        ).fetchone()
+        return (row["last_ok"] or "")[:10] if row["blocked"] else None
 
     def source_health(self, kind: str = "parts") -> dict[str, dict]:
         """
@@ -1709,7 +1795,8 @@ class Database(AccountsMixin):
             f"""
             SELECT p.id, p.source, p.name, p.category, p.url, p.thumbnail_url,
                    {specs_col} p.last_seen_at, p.latest_price AS price_pkr,
-                   json_extract(p.specs, '$.condition') AS condition
+                   json_extract(p.specs, '$.condition') AS condition,
+                   p.held_since IS NOT NULL AS stale
             {base_query}
             {order}
             {page}
@@ -2206,7 +2293,7 @@ class Database(AccountsMixin):
         Returns:
             dict of {slot: part_dict} or None if code not found.
             part_dict includes: id, source, name, category, url, thumbnail_url,
-            specs, price_pkr, is_active, delisted_at, price_at_share, qty
+            specs, price_pkr, is_active, delisted_at, stale, price_at_share, qty
         """
         slot_data = self.get_shared_build(code)
         if slot_data is None:
@@ -2239,7 +2326,8 @@ class Database(AccountsMixin):
         rows = self._conn.execute(
             f"""
             SELECT p.id, p.source, p.name, p.category, p.url, p.thumbnail_url, p.specs,
-                   p.latest_price AS price_pkr, p.is_active, p.delisted_at
+                   p.latest_price AS price_pkr, p.is_active, p.delisted_at,
+                   p.held_since IS NOT NULL AS stale
             FROM parts p
             WHERE p.id IN ({placeholders})
             """,
@@ -2252,6 +2340,7 @@ class Database(AccountsMixin):
             slot = id_to_slot[d["id"]]
             meta = slot_meta[slot]
             d["is_active"] = bool(d["is_active"])
+            d["stale"] = bool(d["stale"])
             d["qty"] = meta["qty"]
             d["price_at_share"] = meta["price_at_share"]
             result[slot] = d
@@ -2322,11 +2411,12 @@ class Database(AccountsMixin):
                     name          = excluded.name,
                     thumbnail_url = COALESCE(excluded.thumbnail_url, prebuilts.thumbnail_url),
                     price_pkr     = excluded.price_pkr,
-                    components    = excluded.components,
+                    components    = COALESCE(excluded.components, prebuilts.components),
                     name_norm     = excluded.name_norm,
                     scraped_at    = excluded.scraped_at,
                     is_active     = 1,
                     delisted_at   = NULL,
+                    held_since    = NULL,
                     last_seen_at  = excluded.last_seen_at,
                     updated_at    = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
                 RETURNING id
@@ -2343,44 +2433,13 @@ class Database(AccountsMixin):
         self._last_seen_prebuilt_ids = seen_ids
         return upserted
 
-    def deactivate_unseen_prebuilts(self, source: str) -> int:
-        """
-        Prebuilt equivalent of deactivate_unseen_parts(). Same gating rule:
-        only call after a scrape that actually returned products. Same
-        no-scratch-table treatment for the same reason — see the docstring
-        on deactivate_unseen_parts().
-        """
-        seen = getattr(self, "_last_seen_prebuilt_ids", {}).get(source, set())
-        if not seen:
-            return 0
+    def unseen_prebuilts(self, source: str) -> list[dict]:
+        """unseen_parts() for prebuilts: one category, and no guards to reject rows."""
+        return self._unseen("prebuilts", source)
 
-        # Safe to redo whole, for the same reason as deactivate_unseen_parts.
-        def _sweep():
-            active_rows = self._conn.execute(
-                "SELECT id FROM prebuilts WHERE source = ? AND is_active = 1",
-                (source,),
-            ).fetchall()
-            to_deactivate = [r["id"] for r in active_rows if r["id"] not in seen]
-            if not to_deactivate:
-                return 0
-            total = 0
-            for i in range(0, len(to_deactivate), 900):
-                chunk = to_deactivate[i : i + 900]
-                placeholders = ",".join("?" * len(chunk))
-                cur = self._conn.execute(
-                    f"""
-                    UPDATE prebuilts SET is_active = 0,
-                                         delisted_at = COALESCE(delisted_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-                                         updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-                    WHERE is_active = 1
-                      AND id IN ({placeholders})
-                    """,
-                    chunk,
-                )
-                total += cur.rowcount
-            return total
-
-        return self._transact(_sweep)
+    def sweep_prebuilts(self, source: str, started: str, held: Optional[set[str]], hold_days: float) -> Sweep:
+        """sweep_parts() for prebuilts, which are one category: "prebuilt"."""
+        return self._sweep("prebuilts", source, started, held, hold_days)
 
     def list_prebuilts(
         self,
@@ -2436,7 +2495,8 @@ class Database(AccountsMixin):
 
         rows = self._conn.execute(
             f"""
-            SELECT id, source, source_id, name, url, thumbnail_url, price_pkr, components, scraped_at
+            SELECT id, source, source_id, name, url, thumbnail_url, price_pkr, components, scraped_at,
+                   held_since IS NOT NULL AS stale
             FROM prebuilts {where} {order}
             LIMIT ? OFFSET ?
             """,
@@ -2448,7 +2508,7 @@ class Database(AccountsMixin):
     def get_prebuilt(self, prebuilt_id: int) -> Optional[dict]:
         """Return a single prebuilt by id."""
         row = self._conn.execute(
-            "SELECT * FROM prebuilts WHERE id = ?", (prebuilt_id,)
+            "SELECT *, held_since IS NOT NULL AS stale FROM prebuilts WHERE id = ?", (prebuilt_id,)
         ).fetchone()
         return dict(row) if row else None
 

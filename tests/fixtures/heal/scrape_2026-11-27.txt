@@ -1,0 +1,201 @@
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8715552Z 
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8716092Z ============================================================
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8716357Z Running: czone.com.pk
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8716678Z ============================================================
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8716969Z 
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8717053Z   [czone/GPU]
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8717161Z 
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8717241Z   [czone/CPU]
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8717341Z 
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8717432Z   [czone/MOTHERBOARD]
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8717560Z 
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8717637Z   [czone/RAM]
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8717743Z 
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8717815Z   [czone/SSD]
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8717910Z 
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8717988Z   [czone/HDD]
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8718092Z 
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8718177Z   [czone/PSU]
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8718352Z 
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8718431Z   [czone/CASE]
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8718544Z 
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8718627Z   [czone/COOLING]
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8718758Z 
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8718835Z   [czone/MONITOR]
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8718948Z 
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8719050Z   => 469 products from czone.com.pk
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8719226Z 
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8719339Z ============================================================
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8719624Z Running: zahcomputers.pk
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8719879Z ============================================================
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8720063Z 
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8720142Z   [zah/GPU]
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8720446Z     INCOMPLETE: zahcomputers.pk: 3 consecutive page failures at page 3
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8720706Z 
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8720789Z   [zah/CPU]
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8721315Z     INCOMPLETE: zahcomputers.pk: 3 consecutive page failures at page 3
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8721624Z 
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8722020Z   [zah/MOTHERBOARD]
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8722318Z     INCOMPLETE: zahcomputers.pk: 3 consecutive page failures at page 3
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8722559Z 
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8722634Z   [zah/RAM]
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8722926Z     INCOMPLETE: zahcomputers.pk: 3 consecutive page failures at page 3
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8723201Z 
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8723275Z   [zah/SSD]
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8723563Z     INCOMPLETE: zahcomputers.pk: 3 consecutive page failures at page 3
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8723816Z 
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8723898Z   [zah/PSU]
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8724169Z     INCOMPLETE: zahcomputers.pk: 3 consecutive page failures at page 3
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8724433Z 
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8724522Z   [zah/CASE]
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8724801Z     INCOMPLETE: zahcomputers.pk: 3 consecutive page failures at page 3
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8725053Z 
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8725140Z   [zah/COOLING]
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8725413Z     INCOMPLETE: zahcomputers.pk: 3 consecutive page failures at page 3
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8725678Z 
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8725759Z   [zah/MONITOR]
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8726441Z     INCOMPLETE: zahcomputers.pk: 3 consecutive page failures at page 3
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8729687Z   INCOMPLETE: ScrapeIncomplete: zah: gpu: zahcomputers.pk: 3 consecutive page failures at page 3; cpu: zahcomputers.pk: 3 consecutive page failures at page 3; motherboard: zahcomputers.pk: 3 consecutive page failures at page 3; ram: zahcomputers.pk: 3 consecutive page failures at page 3; ssd: zahcomputers.pk: 3 consecutive page failures at page 3; psu: zahcomputers.pk: 3 consecutive page failures at page 3; case: zahcomputers.pk: 3 consecutive page failures at page 3; cooling: zahcomputers.pk: 3 consecutive page failures at page 3; monitor: zahcomputers.pk: 3 consecutive page failures at page 3 — keeping 0 product(s) collected before the fault
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8731608Z   BLOCKED: zahcomputers.pk stopped responding
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8732083Z   SKIP sweep for zahcomputers.pk — keeping existing rows (marked stale)
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8732340Z 
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8732454Z ============================================================
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8732749Z Running: amdhouse.pk
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8732980Z ============================================================
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8733165Z 
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8733241Z   [amd/GPU]
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8733348Z 
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8758823Z ============================================================
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8758999Z Running: techmatched.pk
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8759172Z ============================================================
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8759339Z 
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8759397Z   [techmatched/CPU]
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8759476Z 
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8759527Z   [techmatched/GPU]
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8759601Z 
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8759663Z   [techmatched/MOTHERBOARD]
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8759918Z 
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8760018Z   [techmatched/RAM]
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8760119Z 
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8760171Z   [techmatched/SSD]
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8760325Z 
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8760381Z   [techmatched/SSD]
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8760454Z 
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8760503Z   [techmatched/HDD]
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8760579Z 
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8760633Z   [techmatched/PSU]
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8760710Z 
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8760816Z   [techmatched/CASE]
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8760921Z 
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8760978Z   [techmatched/COOLING]
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8761059Z 
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8761116Z   [techmatched/MONITOR]
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8761197Z 
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8761262Z   => 223 products from techmatched.pk
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8761364Z 
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8761432Z ============================================================
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8761680Z Total scraped: 6350 products in 45s
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8761855Z   amdhouse.pk / case                       34
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8762034Z   amdhouse.pk / cooling                    40
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8762220Z   amdhouse.pk / cpu                        26
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8762467Z   amdhouse.pk / gpu                        35
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8762638Z   amdhouse.pk / monitor                    14
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8762812Z   amdhouse.pk / motherboard                61
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8762984Z   amdhouse.pk / psu                        17
+parts	UNKNOWN STEP	2026-11-27T05:45:32.8763225Z   amdhouse.pk / ram                        25
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4418098Z   techarc.pk / gpu                         70
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4418272Z   techarc.pk / monitor                     106
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4418450Z   techarc.pk / motherboard                 86
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4418625Z   techarc.pk / psu                         70
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4418800Z   techarc.pk / ram                         66
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4418975Z   techarc.pk / ssd                         66
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4419148Z   techmatched.pk / case                    69
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4419330Z   techmatched.pk / gpu                     65
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4419500Z   techmatched.pk / hdd                     8
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4419675Z   techmatched.pk / psu                     29
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4419875Z   techmatched.pk / ssd                     52
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4420355Z DB: czone.com.pk — 35 parts marked inactive (not seen this run)
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4420647Z DB: amdhouse.pk — 6 parts marked inactive (not seen this run)
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4420935Z DB: rbtechngames.com — 16 parts marked inactive (not seen this run)
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4421251Z DB: junaidtech.pk — 10 parts marked inactive (not seen this run)
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4421525Z DB: techarc.pk — 45 parts marked inactive (not seen this run)
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4421786Z DB: pakbyte.pk — 12 parts marked inactive (not seen this run)
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4422059Z DB: techmatched.pk — 384 parts marked inactive (not seen this run)
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4422303Z DB: marked stale — zahcomputers.pk
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4422417Z 
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4422573Z DB: 6006 new price rows written to /home/runner/work/rigpk-backend/rigpk-backend/data/ppc.db
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4422852Z DB: 508 parts marked inactive this run
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4423022Z DB: 1599 price-trend rows computed
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4423209Z DB: 7366 total parts, 155585 total price rows
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4423324Z 
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4423384Z By category:
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4423512Z   case            1201
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4423646Z   cooling         1413
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4423781Z   cpu             350
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4423916Z   gpu             693
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4424044Z   hdd             77
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4424174Z   monitor         1172
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4424314Z   motherboard     1057
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4424444Z   psu             746
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4424576Z   ram             272
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4424700Z   ssd             385
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4424777Z 
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4424825Z By source:
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4424960Z   amdhouse.pk                    274
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4425122Z   czone.com.pk                   425
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4425448Z   junaidtech.pk                  1775
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4425620Z   pakbyte.pk                     2039
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4425868Z   rbtechngames.com               356
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4426028Z   redtech.pk                     186
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4426181Z   techarc.pk                     752
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4426331Z   techmatched.pk                 199
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4426492Z   zahcomputers.pk                1360
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4426593Z 
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4426670Z ============================================================
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4427083Z ANOMALIES DETECTED (7) — scrape needs a look:
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4427271Z ============================================================
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4428659Z   ✗ zahcomputers.pk: run failed — ScrapeIncomplete: zah: gpu: zahcomputers.pk: 3 consecutive page failures at page 3; cpu: zahcomputers.pk: 3 consecutive page failures at page 3; motherboard: zahcomputers.pk: 3 consecutive page failures at page 3; ram: zahcomputers.pk: 3 consecutive page failures at page 3; ssd: zahcomputers.pk: 3 consecutive page failures at page 3; psu: zahcomputers.pk: 3 consecutive page failures at page 3; case: zahcomputers.pk: 3 consecutive page failures at page 3; cooling: zahcomputers.pk: 3 consecutive page failures at page 3; monitor: zahcomputers.pk: 3 consecutive page failures at page 3
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4429908Z   ✗ techmatched.pk: active 583 → 199 (-66%) — suspicious drop
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4430174Z   ✗ techmatched.pk/cooling: 78 → 0 — category empty this run
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4430425Z   ✗ techmatched.pk/cpu: 42 → 0 — category empty this run
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4430683Z   ✗ techmatched.pk/monitor: 86 → 0 — category empty this run
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4430950Z   ✗ techmatched.pk/motherboard: 147 → 0 — category empty this run
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4431210Z   ✗ techmatched.pk/ram: 31 → 0 — category empty this run
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4431343Z 
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4431421Z --strict: exiting non-zero on 7 anomaly(ies).
+parts	UNKNOWN STEP	2026-11-27T05:48:53.4664920Z ##[error]Process completed with exit code 1.
+prebuilts	UNKNOWN STEP	2026-11-27T05:52:58.4078633Z     -> https://zestrogaming.com/product/extreme-1-0/
+prebuilts	UNKNOWN STEP	2026-11-27T05:52:58.4079054Z     -> https://zestrogaming.com/product/odin-1-4/
+prebuilts	UNKNOWN STEP	2026-11-27T05:52:58.4079460Z     -> https://zestrogaming.com/product/loki-1-4/
+prebuilts	UNKNOWN STEP	2026-11-27T05:52:58.4079871Z     -> https://zestrogaming.com/product/gorr-1-1/
+prebuilts	UNKNOWN STEP	2026-11-27T05:52:58.4080278Z     -> https://zestrogaming.com/product/gorr-1-4/
+prebuilts	UNKNOWN STEP	2026-11-27T05:52:58.4080685Z     -> https://zestrogaming.com/product/loki-1-1/
+prebuilts	UNKNOWN STEP	2026-11-27T05:52:58.4081092Z     -> https://zestrogaming.com/product/hela-1-4/
+prebuilts	UNKNOWN STEP	2026-11-27T05:52:58.4081492Z     -> https://zestrogaming.com/product/ai-1-2/
+prebuilts	UNKNOWN STEP	2026-11-27T05:52:58.4082257Z     -> https://zestrogaming.com/product/ps5-price-in-pakistan/
+prebuilts	UNKNOWN STEP	2026-11-27T05:52:58.4082981Z   [zestro] category page 2: https://zestrogaming.com/product-category/gaming-pc-price-in-pakistan/page/2/
+prebuilts	UNKNOWN STEP	2026-11-27T05:52:58.4083921Z   [zestro] all links on page 2 already seen — done.
+prebuilts	UNKNOWN STEP	2026-11-27T05:52:58.4084319Z   => 28 prebuilts scraped
+prebuilts	UNKNOWN STEP	2026-11-27T05:52:58.4084594Z   => 28 rows written to DB
+prebuilts	UNKNOWN STEP	2026-11-27T05:52:58.4084746Z 
+prebuilts	UNKNOWN STEP	2026-11-27T05:52:58.4084840Z === REDTECH ===
+prebuilts	UNKNOWN STEP	2026-11-27T05:52:58.4085200Z   [redtech] page 1: https://redtech.pk/product-category/custom-gaming-pc-packages/
+prebuilts	UNKNOWN STEP	2026-11-27T05:52:58.4086225Z   [redtech] page 2: https://redtech.pk/product-category/custom-gaming-pc-packages/page/2/
+prebuilts	UNKNOWN STEP	2026-11-27T05:55:40.9124748Z   => 94 prebuilts scraped
+prebuilts	UNKNOWN STEP	2026-11-27T05:55:40.9124993Z   => 94 rows written to DB
+prebuilts	UNKNOWN STEP	2026-11-27T05:55:40.9125149Z 
+prebuilts	UNKNOWN STEP	2026-11-27T05:55:40.9125228Z === DONE ===
+prebuilts	UNKNOWN STEP	2026-11-27T05:55:40.9125435Z Total scraped:  136
+prebuilts	UNKNOWN STEP	2026-11-27T05:55:40.9125658Z DB rows written: 136
+prebuilts	UNKNOWN STEP	2026-11-27T05:55:40.9125892Z DB prebuilt total: 136
+prebuilts	UNKNOWN STEP	2026-11-27T05:55:40.9126130Z   redtech.pk                     14
+prebuilts	UNKNOWN STEP	2026-11-27T05:55:40.9126398Z   techmatched.pk                 94
+prebuilts	UNKNOWN STEP	2026-11-27T05:55:40.9126662Z   zestrogaming.com               28
+prebuilts	UNKNOWN STEP	2026-11-27T05:55:40.9126827Z 
+prebuilts	UNKNOWN STEP	2026-11-27T05:55:40.9126928Z Health check: no anomalies.
+prebuilts	UNKNOWN STEP	2026-11-27T05:55:40.9361045Z Post job cleanup.
+prebuilts	UNKNOWN STEP	2026-11-27T05:55:41.0584094Z Cache hit occurred on the primary key setup-python-Linux-x64-26.04-Ubuntu-python-3.12.16-pip-d58c798ba7d458edbf056f26bde2c83e48f1df09c263687cd501f3074d035fa3, not saving cache.
+prebuilts	UNKNOWN STEP	2026-11-27T05:55:41.0586242Z (node:2609) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+prebuilts	UNKNOWN STEP	2026-11-27T05:55:41.0587304Z (Use `node --trace-deprecation ...` to show where the warning was created)
+prebuilts	UNKNOWN STEP	2026-11-27T05:55:41.0754711Z Post job cleanup.
+prebuilts	UNKNOWN STEP	2026-11-27T05:55:41.1626691Z [command]/usr/bin/git version

@@ -12,22 +12,15 @@ import json
 
 import pytest
 
-import scrapers.czone.scraper as mod
 from scrapers.czone.scraper import BASE, CzoneAllScraper
 from scrapers.exceptions import ScrapeIncomplete
 
 PATH = "/motherboards-pakistan-ppt.157.aspx"
-URL = BASE + PATH
 
 
 @pytest.fixture
 def listing(load_json):
     return load_json("webx_czone_motherboard_listing.json")
-
-
-@pytest.fixture(autouse=True)
-def no_sleep(monkeypatch):
-    monkeypatch.setattr(mod.time, "sleep", lambda *_a, **_k: None)
 
 
 def _scraper(page_html, listing, page_size=None, fail_at=None):
@@ -63,7 +56,7 @@ def test_reads_token_and_category_id(load_fixture):
 
 def test_whole_category_and_stock_rule(load_fixture, listing):
     s = _scraper(load_fixture("czone_motherboard_page1.html"), listing)
-    out = s.scrape(URL)
+    out = s.scrape(PATH)
     stock = [r["productStock"]["stockStatus"] for r in listing["data"]["results"]]
     assert len(out) == sum(st in ("instock", "onorderonly") for st in stock)
     assert len(out) == 40   # fixture: 22 instock + 18 onorderonly + 3 outofstock
@@ -78,7 +71,7 @@ def test_whole_category_and_stock_rule(load_fixture, listing):
 
 def test_url_bytes_and_price_come_from_the_same_row(load_fixture, listing):
     """productURL is used as-is (source_id = _slug(url)); price is the selling price."""
-    out = {p["url"]: p for p in _scraper(load_fixture("czone_motherboard_page1.html"), listing).scrape(URL)}
+    out = {p["url"]: p for p in _scraper(load_fixture("czone_motherboard_page1.html"), listing).scrape(PATH)}
     for r in listing["data"]["results"]:
         if r["productStock"]["stockStatus"] == "outofstock":
             assert BASE + r["productURL"] not in out
@@ -91,7 +84,7 @@ def test_url_bytes_and_price_come_from_the_same_row(load_fixture, listing):
 def test_pages_until_total_even_if_server_caps_page_size(load_fixture, listing):
     """Asked for 100, served 10: paging must advance by rows received, not rows asked."""
     s = _scraper(load_fixture("czone_motherboard_page1.html"), listing, page_size=10)
-    assert len(s.scrape(URL)) == 40
+    assert len(s.scrape(PATH)) == 40
     assert [c[0]["startRow"] for c in s.calls] == ["1", "11", "21", "31", "41"]
 
 
@@ -101,23 +94,22 @@ def test_short_read_raises_instead_of_returning(load_fixture, listing):
     trimmed["data"]["results"] = trimmed["data"]["results"][:20]   # totalRecords still 43
     s = _scraper(load_fixture("czone_motherboard_page1.html"), trimmed)
     with pytest.raises(ScrapeIncomplete) as exc:
-        s.scrape(URL)
+        s.scrape(PATH)
     assert "20 of 43" in str(exc.value)
     assert exc.value.partial_results
 
 
-def test_api_failure_mid_listing_keeps_partial(load_fixture, listing, monkeypatch):
-    monkeypatch.setattr(mod, "PAGE_SIZE", 20)
+def test_api_failure_mid_listing_keeps_partial(load_fixture, listing):
     s = _scraper(load_fixture("czone_motherboard_page1.html"), listing, page_size=20, fail_at=21)
     with pytest.raises(ScrapeIncomplete) as exc:
-        s.scrape(URL)
+        s.scrape(PATH)
     assert 0 < len(exc.value.partial_results) <= 20
 
 
 def test_missing_token_fails_loudly(listing):
     s = _scraper("<html>no nuxt here</html>", listing)
     with pytest.raises(ScrapeIncomplete):
-        s.scrape(URL)
+        s.scrape(PATH)
     assert s.calls == []
 
 
@@ -139,8 +131,8 @@ def test_persistent_fetch_failure_terminates():
         raise OSError("down")
 
     s.fetch = _boom
-    with pytest.raises(OSError):
-        s.scrape(URL)
+    with pytest.raises(ScrapeIncomplete, match="down"):
+        s.scrape(PATH)
 
 
 def test_row_carries_details_raw(load_details_fixture):

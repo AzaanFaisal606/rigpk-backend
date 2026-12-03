@@ -9,9 +9,9 @@ allowlists us. Categories and SOURCE are shared with it.
 How it works:
   - zah's custom storefront SSR-renders a category listing at
     https://zahcomputers.pk/category/<slug>/ (trailing slash; without it 301s).
-  - Pagination uses ?page=N, 24 cards a page. Past the last page the site
-    returns a 200 with no cards, so the template loop stops on "no new
-    products". robots.txt allows ?page=N; never send filter, sort, brand,
+  - Pagination uses ?page=N, 24 cards a page. An out-of-range page is clamped
+    to page 1, so the template loop stops on "no new products"; an unknown
+    category 404s. robots.txt allows ?page=N; never send filter, sort, brand,
     price or stock_status params.
   - One <article class="ProductCard-module__…__card"> per product. Name from
     the title link's title attribute, price from the Price-module "now" span.
@@ -36,7 +36,6 @@ from scrapers.zah.scraper import ZahScraper
 
 SOURCE = ZahScraper.SOURCE
 BASE = ZahScraper.BASE
-CATEGORIES = ZahScraper.CATEGORIES
 
 
 def category_url(slug: str) -> str:
@@ -46,6 +45,7 @@ def category_url(slug: str) -> str:
 class ZahHtmlScraper(ListingScraper):
 
     SOURCE = SOURCE
+    CATEGORIES = [(category_url(slug), category) for slug, category in ZahScraper.CATEGORIES]
     MAX_PAGES = 200                  # zah's largest category is ~20 pages; 200 is pure insurance
 
     # Card boundary. Every field is read from within one card's block, so a
@@ -142,7 +142,7 @@ class ZahHtmlScraper(ListingScraper):
 
 def main():
     """Standalone smoke test — does NOT write to DB."""
-    run_listing_cli(ZahHtmlScraper, CATEGORIES, category_url, write_db=False, default_filter="gpu")
+    run_listing_cli(ZahHtmlScraper)
 
 
 if __name__ == "__main__":

@@ -28,8 +28,9 @@ def harness(tmp_path, monkeypatch):
             return [_row(i) for i in range(4)]
 
         def fake_run_source(key, **_k):
-            return {"source": "zahcomputers.pk", "started": "x", "products": 4,
-                    "ok": ok, "error": None if ok else "boom", "results": fake_zah()}
+            return {"source": "zahcomputers.pk", "started": "2026-12-04T00:00:00+00:00", "products": 4,
+                    "ok": ok, "error": None if ok else "boom", "held": set() if ok else None,
+                    "results": fake_zah()}
 
         def fake_fetch(db, limit, **_k):
             calls.append(limit)

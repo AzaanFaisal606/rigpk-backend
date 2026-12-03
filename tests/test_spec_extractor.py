@@ -148,6 +148,21 @@ def test_mobo_no_chipset_false_positive():
 def test_psu_wattage():
     assert extract_specs("Seasonic Focus GX 750W 80 Plus Gold", "psu")["wattage"] == "750W"
 
+
+@pytest.mark.parametrize("name, wattage", [
+    ("EASE EB550 Watt 80 Plus Bronze Power Supply", "550W"),
+    ("GIGABYTE GP-P450B 450 W ATX 12V v2.31 80 PLUS BRONZE", "450W"),
+    ("Ease EB650W Pro 80 Plus Bronze Fully Modular Power Supply", "650W"),
+    ("Corsair RM850e Fully Modular Low-Noise ATX Power Supply (CP-9020249-UK)", "850W"),
+    ("CORSAIR SF750 (2024) Fully Modular 80 PLUS Platinum - ATX 3.1", "750W"),
+    ("Cooler Master MWE Gold 1050 V2 Fully Modular ATX 3.0 Power Supply", "1050W"),
+    ("Thermalright SP-1000 Platinum 80+ Platinum Certified PSU", "1000W"),
+    ("Cooler Master Hyper 622 Halo Black ARGB CPU Air Cooler", None),
+    ("Some PSU 650 / 750 Power Supply", None),
+])
+def test_psu_wattage_without_plain_w(name, wattage):
+    assert extract_specs(name, "psu").get("wattage") == wattage
+
 def test_psu_rating_gold():
     assert extract_specs("Seasonic Focus GX 750W 80 Plus Gold", "psu")["rating"] == "80+ Gold"
 
@@ -273,8 +288,8 @@ def test_gpu_model_rtx20():
     assert extract_specs("EVGA GeForce RTX 2080 Super", "gpu")["model"] == "RTX 2080 Super"
 
 def test_gpu_model_not_on_allowlist_rdna1():
-    # RX 5600 XT (RDNA1) deliberately excluded
-    assert "model" not in extract_specs("AMD YESTON Radeon RX 5600 XT 6GB", "gpu")
+    # a bare RX 5700 isn't listed; it must not read as the XT or as an RX 570
+    assert "model" not in extract_specs("Sapphire Pulse RX 5700 8GB", "gpu")
 
 def test_gpu_model_not_on_allowlist_workstation():
     assert "model" not in extract_specs("LEADTEK Quadro RTX A5000 24GB", "gpu")
@@ -305,12 +320,12 @@ def test_cpu_model_intel_ultra_kf():
     assert extract_specs("Intel Core Ultra 5 245KF Processor", "cpu")["model"] == "Ultra 5 245KF"
 
 def test_cpu_model_not_on_allowlist_apu():
-    # Ryzen 5 4600G not on the curated list
-    assert "model" not in extract_specs("AMD Ryzen 5 4600G Desktop", "cpu")
+    # Ryzen 3 4300G not on the curated list
+    assert "model" not in extract_specs("AMD Ryzen 3 4300G Desktop", "cpu")
 
 def test_cpu_model_not_on_allowlist_nonf():
-    # plain i3-12100 (non-F) excluded; only the -F variant is listed
-    assert "model" not in extract_specs("Intel Core i3-12100 Tray", "cpu")
+    # plain i3-13100 (non-F) excluded; only the -F variant is listed
+    assert "model" not in extract_specs("Intel Core i3-13100 Tray", "cpu")
 
 def test_cpu_socket_still_extracted_with_model():
     r = extract_specs("AMD Ryzen 5 5600X AM4 Processor", "cpu")
@@ -638,6 +653,13 @@ def test_vram_short_g(name, vram):
     ("AMD Ryzen 5 8400F Processor", "cpu", "Ryzen 5 8400F"),
     ("AMD Ryzen 5 9500F Tray", "cpu", "Ryzen 5 9500F"),
     ("AMD Ryzen 5 5500X3D Box", "cpu", "Ryzen 5 5500X3D"),
+    ("EASE RX580 8GB GDDR5 256Bit Graphics Card", "gpu", "RX 580"),
+    ("Colorful GTX1050Ti NE 4G-V", "gpu", "GTX 1050 Ti"),
+    ("AMD Ryzen 5 5600XT Tray", "cpu", "Ryzen 5 5600XT"),
+    ("AMD RYZEN 5 3500X (TRAY)", "cpu", "Ryzen 5 3500X"),
+    ("Intel Core i7 14700 14th Gen Processor", "cpu", "i7-14700"),
+    ("Intel Core Ultra 5 250K Plus Processor", "cpu", "Ultra 5 250K"),
+    ("Intel Core Ultra 9 285 Desktop Processor", "cpu", "Ultra 9 285"),
 ])
 def test_new_models(name, category, model):
     assert extract_specs(name, category)["model"] == model

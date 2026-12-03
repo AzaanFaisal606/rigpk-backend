@@ -153,3 +153,22 @@ def test_same_source_duplicate_names_keep_the_cheapest(db):
     ]
     rules = [r["rule"] for r in db.list_quarantined()]
     assert rules == ["duplicate_of:https://pakbyte.pk/products/sn850x-1"]
+
+
+def test_unseen_parts_marks_the_rows_our_own_guards_dropped(db):
+    def p(i, name, price=50000):
+        return _p(name, "monitor", price, url=f"https://example.com/p/{i}")
+
+    db.upsert_products([p(1, "Samsung 24 Monitor"), p(2, "Dell 27 Monitor"), p(3, "LG 27 Monitor"),
+                        p(4, "AOC 24 Monitor"), p(5, "Acer 24 Monitor")])
+    db.upsert_products([
+        p(1, "Samsung 24 Monitor"),
+        p(2, "Dell 27 Monitor", 100),               # under the price floor
+        p(3, "MXG Single Monitor Arm"),             # blocklisted
+        p(4, "Samsung 24 Monitor", 60000),          # duplicate name, dearer
+    ])
+    unseen = {u["url"][-1]: u["rejected"] for u in db.unseen_parts("czone")}
+    assert unseen == {"2": True, "3": True, "4": True, "5": False}
+    assert db.unseen_parts("czone")[0]["category"] == "monitor"
+    assert db.sweep_parts("czone", "2026-08-21T00:00:00+00:00", set(), 6).swept == 4
+    assert db.unseen_parts("never-scraped") == []

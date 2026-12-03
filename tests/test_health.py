@@ -1,152 +1,188 @@
-"""Tests for scrapers/health.py anomaly detection."""
+"""scrapers/health.py: the sweep gate's decision, and what a run's outcome counts as."""
+
+import pytest
 
 from scrapers import health
 
 
-def test_ok_source_no_anomaly():
-    assert health.source_anomalies("czone.com.pk", 200, 205, ok=True, error=None) == []
+def _unseen(category, n, rejected=False, start=0):
+    return [{"id": f"{category}{i}", "url": f"https://s.test/{category}/{i}", "category": category,
+             "rejected": rejected} for i in range(start, start + n)]
 
 
-def test_failed_source_flagged():
-    out = health.source_anomalies("amdhouse.pk", 237, 237, ok=False, error="429")
-    assert len(out) == 1 and "run failed" in out[0] and "429" in out[0]
+def _probe(answer):
+    """Answers every part with `answer` (or answer(part)) and records what it was asked."""
+    def probe(parts):
+        probe.asked = parts
+        return [answer(p) if callable(answer) else answer for p in parts]
+    probe.asked = []
+    return probe
 
 
-def test_suspicious_drop_flagged():
-    # 200 -> 80 is a 60% fall, past the 50% default.
-    out = health.source_anomalies("pakbyte.pk", 200, 80, ok=True, error=None)
-    assert len(out) == 1 and "suspicious drop" in out[0]
+def test_still_for_sale_holds():
+    probe = _probe(True)
+    held, warnings = health.sweep_hold("s", {"cpu": 147}, _unseen("cpu", 147), probe)
+    assert held == {"cpu": "147 of 147 missing, 10/10 checked still for sale"}
+    assert warnings == [] and len(probe.asked) == 10
+    assert len({p["id"] for p in probe.asked}) == 10
+    assert int(probe.asked[-1]["id"][3:]) > 120, "the sample spans the category"
 
 
-def test_moderate_drop_ignored():
-    # 200 -> 120 is a 40% fall, under the 50% threshold — not flagged.
-    assert health.source_anomalies("pakbyte.pk", 200, 120, ok=True, error=None) == []
+def test_confirmed_gone_warns():
+    held, warnings = health.sweep_hold("s", {"cpu": 59}, _unseen("cpu", 41), _probe(False))
+    assert held == {}
+    assert warnings == ["s/cpu: 41 of 59 missing, 10/10 checked are gone"]
 
 
-def test_tiny_source_below_floor_ignored():
-    # Below MIN_SOURCE_BASELINE (20) — a big % swing on a handful of rows is noise.
-    assert health.source_anomalies("small.pk", 10, 2, ok=True, error=None) == []
+@pytest.mark.parametrize("for_sale, holds", [(4, False), (5, True)])
+def test_half_for_sale_holds(for_sale, holds):
+    probe = lambda parts: [i < for_sale for i in range(len(parts))]
+    held, _ = health.sweep_hold("s", {"cpu": 40}, _unseen("cpu", 40), probe)
+    assert bool(held) is holds
 
 
-def test_category_emptied_flagged():
-    before = {("czone.com.pk", "gpu"): 40, ("czone.com.pk", "cpu"): 30}
-    after = {("czone.com.pk", "cpu"): 31}  # gpu vanished
-    out = health.category_anomalies(before, after, ok_sources={"czone.com.pk"})
-    assert len(out) == 1 and "czone.com.pk/gpu" in out[0]
+@pytest.mark.parametrize("answered, holds", [(4, True), (5, False)])
+def test_fewer_than_half_answered_holds(answered, holds):
+    probe = lambda parts: [False if i < answered else None for i in range(len(parts))]
+    held, _ = health.sweep_hold("s", {"cpu": 40}, _unseen("cpu", 40), probe)
+    assert bool(held) is holds
+    if holds:
+        assert "only 4/10 checks answered" in held["cpu"]
 
 
-def test_category_below_baseline_ignored():
-    before = {("czone.com.pk", "cooling"): 3}  # under MIN_CAT_BASELINE (5)
-    after: dict = {}
-    assert health.category_anomalies(before, after, ok_sources={"czone.com.pk"}) == []
+def test_a_probe_that_raises_holds_and_never_escapes():
+    def probe(parts):
+        raise RuntimeError("boom")
+    held, _ = health.sweep_hold("s", {"cpu": 40}, _unseen("cpu", 40), probe)
+    assert "only 0/10 checks answered" in held["cpu"]
 
 
-def test_category_skipped_for_stale_source():
-    # A stale source is reported at source level; its categories keep old counts
-    # and must not double-report.
-    before = {("amdhouse.pk", "gpu"): 40}
-    after: dict = {}
-    assert health.category_anomalies(before, after, ok_sources=set()) == []
+@pytest.mark.parametrize("before, gone", [(4, 4), (40, 9), (5000, 1000)])
+def test_normal_churn_asks_nobody(before, gone):
+    probe = _probe(True)
+    assert health.sweep_hold("s", {"cpu": before}, _unseen("cpu", gone), probe) == ({}, [])
+    assert probe.asked == []
 
 
-def test_evaluate_parts_combines():
-    runs = [
-        {"source": "czone.com.pk", "ok": True, "error": None},
-        {"source": "amdhouse.pk", "ok": False, "error": "429"},
-    ]
-    before_src = {"czone.com.pk": 200, "amdhouse.pk": 237}
-    after_src = {"czone.com.pk": 205, "amdhouse.pk": 237}
-    before_cat = {("czone.com.pk", "gpu"): 40}
-    after_cat: dict = {}  # czone gpu emptied
-    out, warnings = health.evaluate_parts(runs, before_src, after_src, before_cat, after_cat)
-    assert warnings == []
-    joined = " | ".join(out)
-    assert "amdhouse.pk: run failed" in joined
-    assert "czone.com.pk/gpu" in joined
+def test_five_of_five_is_checked():
+    assert health.sweep_hold("s", {"cpu": 5}, _unseen("cpu", 5), _probe(True))[0]
 
 
-# --- proportional category drop (not just fall-to-zero) ---
-#
-# Health rules must catch partial loss, not only total loss.
-#
-# The amputation that motivated this (techmatched 653 -> 254 -> 163) never
-# emptied a category — it just kept shrinking, and nothing fired.
-
-from scrapers.health import category_anomalies, category_warnings, source_anomalies
+def test_our_own_rejections_are_not_missing_parts():
+    probe = _probe(True)
+    unseen = _unseen("ram", 60, rejected=True) + _unseen("ram", 4, start=60)
+    assert health.sweep_hold("s", {"ram": 100}, unseen, probe) == ({}, [])
+    assert probe.asked == []
 
 
-def test_category_halving_warns_but_does_not_fail():
-    """A 40-70% drop is usually stock or the upsert filters: warn, stay green."""
-    args = ({("techmatched", "gpu"): 200}, {("techmatched", "gpu"): 90}, {"techmatched"})
-    assert category_anomalies(*args) == []
-    warnings = category_warnings(*args)
-    assert len(warnings) == 1 and "techmatched/gpu" in warnings[0]
+def test_the_sample_is_capped_per_source():
+    cats = [f"c{i}" for i in range(10)]
+    probe = _probe(False)
+    unseen = [p for c in cats for p in _unseen(c, 50)]
+    held, warnings = health.sweep_hold("s", {c: 50 for c in cats}, unseen, probe)
+    assert held == {} and len(warnings) == 10 and len(probe.asked) == 40
 
 
-def test_category_collapse_past_70_percent_fails():
-    args = ({("techmatched", "gpu"): 200}, {("techmatched", "gpu"): 50}, {"techmatched"})
-    out = category_anomalies(*args)
-    assert len(out) == 1 and "techmatched/gpu" in out[0]
-    assert category_warnings(*args) == [], "a failure is not also a warning"
+def test_only_the_bad_category_is_held():
+    run = {"source": "s", "ok": True, "error": None, "held": set()}
+    health.gate_sweep(run, {"cpu": 40, "gpu": 40}, _unseen("cpu", 40) + _unseen("gpu", 40),
+                      _probe(lambda p: p["category"] == "gpu"))
+    assert run["ok"] is False and run["held"] == {"gpu"}
+    assert run["error"].startswith("sweep held: gpu: ") and "cpu" not in run["error"]
+    # The confirmed one is swept, so it is still reported.
+    assert health.evaluate([run]) == ([f"s: run failed — {run['error']}"], run["confirmed"]) and run["confirmed"]
 
 
-def test_emptied_category_fails_and_is_not_a_warning():
-    args = ({("czone", "gpu"): 40}, {}, {"czone"})
-    assert "category empty" in category_anomalies(*args)[0]
-    assert category_warnings(*args) == []
+def test_a_partly_failed_run_is_checked_where_it_did_read():
+    run = {"source": "s", "ok": False, "error": "ScrapeIncomplete: ssd: boom", "held": {"ssd", "hdd"}}
+    probe = _probe(True)
+    health.gate_sweep(run, {"ssd": 40, "hdd": 40, "gpu": 40},
+                      _unseen("ssd", 40) + _unseen("hdd", 40) + _unseen("gpu", 40), probe)
+    assert {p["category"] for p in probe.asked} == {"gpu"}
+    assert run["held"] == {"ssd", "hdd", "gpu"}
+    assert run["error"].startswith("ScrapeIncomplete: ssd: boom; sweep held: gpu: 40 of 40 missing")
 
 
-def test_small_drop_neither_fails_nor_warns():
-    args = ({("pakbyte", "ram"): 100}, {("pakbyte", "ram"): 65}, {"pakbyte"})
-    assert category_anomalies(*args) == [] and category_warnings(*args) == []
+def test_a_wholly_failed_run_asks_nobody():
+    probe = _probe(True)
+    run = {"source": "s", "ok": False, "error": "returned 0 products", "held": None}
+    health.gate_sweep(run, {"gpu": 40}, _unseen("gpu", 40), probe)
+    assert run["held"] is None and run["error"] == "returned 0 products" and probe.asked == []
 
 
-def test_the_2026_09_23_run_would_have_stayed_green():
-    """czone/hdd 39 -> 20 and pakbyte/ram 184 -> 83 were the new blocklist, not breakage."""
-    runs = [{"source": "czone.com.pk", "ok": True}, {"source": "pakbyte.pk", "ok": True}]
-    before_src = {"czone.com.pk": 345, "pakbyte.pk": 2651}
-    after_src = {"czone.com.pk": 311, "pakbyte.pk": 1958}
-    before_cat = {("czone.com.pk", "hdd"): 39, ("pakbyte.pk", "ram"): 184}
-    after_cat = {("czone.com.pk", "hdd"): 20, ("pakbyte.pk", "ram"): 83}
-    failures, warnings = health.evaluate_parts(runs, before_src, after_src, before_cat, after_cat)
-    assert failures == []
-    assert len(warnings) == 2
+def test_a_held_ssd_also_holds_the_hdds_filed_under_it():
+    run = {"source": "s", "ok": True, "error": None, "held": set()}
+    health.gate_sweep(run, {"ssd": 40}, _unseen("ssd", 40), _probe(True))
+    assert run["held"] == {"ssd", "hdd"}
 
 
-def test_small_but_total_loss_on_a_tiny_source_still_fires():
-    """A 13-row prebuilt source losing 12 rows is 92% — size must not excuse it."""
-    out = category_anomalies(
-        {("redtech", "prebuilt"): 13},
-        {("redtech", "prebuilt"): 1},
-        {"redtech"},
-        min_baseline=5,
-    )
-    assert out
+# ---- verdict ----------------------------------------------------------------
+
+def _run(ok=True, error=None, **kw):
+    return {"source": "s", "ok": ok, "error": error, **kw}
 
 
-def test_normal_churn_is_not_an_anomaly():
-    out = category_anomalies(
-        {("pakbyte", "gpu"): 200},
-        {("pakbyte", "gpu"): 188},
-        {"pakbyte"},
-    )
-    assert out == []
+def test_a_failed_run_fails_and_a_confirmed_drop_warns():
+    assert health.evaluate([_run()]) == ([], [])
+    assert health.evaluate([_run(confirmed=["w"])]) == ([], ["w"])
+    assert health.evaluate([_run(False, "429")]) == (["s: run failed — 429"], [])
 
 
-def test_growth_is_never_an_anomaly():
-    out = category_anomalies(
-        {("pakbyte", "gpu"): 100},
-        {("pakbyte", "gpu"): 240},
-        {"pakbyte"},
-    )
-    assert out == []
+def test_a_new_block_fails_and_a_repeated_one_warns():
+    new = _run(False, "blocked: 403", blocked=True, known_block=None)
+    again = _run(False, "blocked: 403", blocked=True, known_block="2026-11-30")
+    assert health.evaluate([new])[0] == ["s: run failed — blocked: 403"]
+    assert health.evaluate([again]) == ([], ["s: blocked again, rows kept from 2026-11-30"])
+    assert health.evaluate([{**again, "sweep_held": True}])[0], "a held sweep is red, blocked or not"
 
 
-def test_untrusted_source_is_not_double_reported():
-    """A failed source is already reported at source level; its categories are stale, not lost."""
-    out = category_anomalies(
-        {("czone", "gpu"): 200},
-        {("czone", "gpu"): 0},
-        ok_sources=set(),
-    )
-    assert out == []
+@pytest.mark.parametrize("run", [{}, {"ok": False, "error": "blocked: x", "known_block": ""}])
+def test_an_expired_hold_warns_and_is_never_red(run):
+    failures, warnings = health.evaluate([_run(**run, expired=3)])
+    assert failures == [] and warnings[-1] == "s: hold expired, 3 parts delisted"
+
+
+def test_report_exports_warnings_only_inside_actions(tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
+    health.report(["s: run failed — x"], ["w1"])
+    out = capsys.readouterr().out
+    assert "ANOMALIES DETECTED (1)" in out and "  ✗ s: run failed — x" in out and "WARNINGS (1)" in out
+
+    f = tmp_path / "out"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(f))
+    health.report([], ["w1", "w2"])
+    assert f.read_text() == "warnings<<__RIGPK_WARNINGS__\nw1\nw2\n__RIGPK_WARNINGS__\n"
+
+
+# ---- attempt ----------------------------------------------------------------
+
+def test_attempt_flags_a_block_and_keeps_partials():
+    from scrapers.base_scraper import HostBlocked
+
+    def fn():
+        raise HostBlocked("s is blocked", partial_results=[{"name": "p"}])
+
+    r = health.attempt("s", fn)
+    assert r["ok"] is False and r["blocked"] is True and r["products"] == 1
+    assert r["error"] == "blocked: HostBlocked: s is blocked"
+    assert r["held"] is None, "a block that names no category holds everything"
+
+
+@pytest.mark.parametrize("results, failed, held", [
+    ([{"name": "p"}], {"cpu"}, {"cpu"}),
+    ([{"name": "p"}], {"ssd"}, {"ssd", "hdd"}),
+    ([{"name": "p"}], None, None),
+    ([], {"cpu"}, None),                    # nothing came back: every category is in doubt
+])
+def test_attempt_names_what_is_held(results, failed, held):
+    from scrapers.exceptions import ScrapeIncomplete
+
+    def fn():
+        raise ScrapeIncomplete("x", partial_results=results, failed_categories=failed)
+    assert health.attempt("s", fn)["held"] == held
+    assert health.attempt("s", lambda: [{"name": "p"}])["held"] == set()
+
+
+def test_attempt_reports_an_empty_run():
+    r = health.attempt("s", lambda: [])
+    assert (r["ok"], r["error"], r["blocked"]) == (False, "returned 0 products", False)

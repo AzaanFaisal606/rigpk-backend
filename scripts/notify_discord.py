@@ -48,6 +48,10 @@ ORANGE = 0xE67E22
 RED = 0xE74C3C
 
 
+# Discord rejects the whole embed if a field value passes 1024 characters.
+FIELD_LIMIT = 1024
+
+
 def _fmt_source_lines(health: dict[str, dict]) -> str:
     """
     One line per source: ✅/❌, name, before → after active count, scraped count,
@@ -55,31 +59,40 @@ def _fmt_source_lines(health: dict[str, dict]) -> str:
 
         ✅ `pakbyte.pk` — 2,589 → 2,594  (scraped 2,594)
         ❌ `techmatched.pk` — 317 → 317  kept — HostBlocked: ...
+
+    Errors shrink together until every source fits in the field.
     """
     if not health:
         return "_no runs recorded_"
-    lines = []
-    for source in sorted(health):
-        h = health[source]
-        ok = not h["stale"]
-        marker = "✅" if ok else "❌"
-        before, after = h.get("before_active"), h.get("after_active")
+    for err_len in (160, 120, 90, 70, 40, 0):
+        lines = [_fmt_source_line(source, health[source], err_len) for source in sorted(health)]
+        text = "\n".join(lines)
+        if len(text) <= FIELD_LIMIT:
+            return text
+    while len("\n".join(lines)) > FIELD_LIMIT - 2:
+        lines.pop()
+    return "\n".join(lines + ["…"])
 
-        if before is None or after is None:
-            # Pre-migration row — no baseline captured yet.
-            counts = f"{h['last_products']:,} scraped"
-        else:
-            counts = f"{before:,} → {after:,}"
-            counts += f"  (scraped {h['last_products']:,})" if ok else "  kept"
 
-        line = f"{marker} `{source}` — {counts}"
-        if not ok and h.get("last_error"):
-            err = h["last_error"].replace("\n", " ")
-            if len(err) > 70:
-                err = err[:67] + "..."
-            line += f" — _{err}_"
-        lines.append(line)
-    return "\n".join(lines)
+def _fmt_source_line(source: str, h: dict, err_len: int) -> str:
+    ok = not h["stale"]
+    marker = "✅" if ok else "❌"
+    before, after = h.get("before_active"), h.get("after_active")
+
+    if before is None or after is None:
+        # Pre-migration row — no baseline captured yet.
+        counts = f"{h['last_products']:,} scraped"
+    else:
+        counts = f"{before:,} → {after:,}"
+        counts += f"  (scraped {h['last_products']:,})" if ok else "  kept"
+
+    line = f"{marker} `{source}` — {counts}"
+    if not ok and h.get("last_error") and err_len:
+        err = h["last_error"].replace("\n", " ")
+        if len(err) > err_len:
+            err = err[:err_len - 3] + "..."
+        line += f" — _{err}_"
+    return line
 
 
 def build_embed(parts_status: str, prebuilts_status: str, warnings: list[str] | None = None) -> dict:
@@ -131,7 +144,7 @@ def build_embed(parts_status: str, prebuilts_status: str, warnings: list[str] | 
 
 
 def post(webhook: str, embed: dict) -> None:
-    payload = json.dumps({"embeds": [embed]}).encode()
+    payload = json.dumps({"embeds": [embed], "allowed_mentions": {"parse": []}}).encode()
     req = urllib.request.Request(
         webhook,
         data=payload,

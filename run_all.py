@@ -9,6 +9,7 @@ Usage:
     python run_all.py --test               # run DB integrity checks after scraping
     python run_all.py --notify --test      # both
     python run_all.py --weekly             # the Friday cron: new trend date + trend rebuild
+    python run_all.py zah --accept-drop    # sweep zah without checking what disappeared
 
 Available scrapers: czone, zah, amd, rbt, junaid, tech, pakbyte, redtech, techmatched
 """
@@ -27,14 +28,15 @@ from pathlib import Path
 
 from db.database import backup_db, get_db
 from scrapers import health
-from scrapers.base_scraper import host_blocked, reset_host_state
+from scrapers.base_scraper import HostBlocked, reset_host_state
 from scrapers.exceptions import ScrapeIncomplete
-from scrapers.czone.scraper import CzoneAllScraper, CATEGORIES as CZONE_CATS, BASE as CZONE_BASE
-from scrapers.junaidtech.scraper import JunaidTechScraper, CATEGORIES as JT_CATS, BASE as JT_BASE
+from scrapers.czone.scraper import CzoneAllScraper
+from scrapers.junaidtech.scraper import JunaidTechScraper
+from scrapers.live import check_parts
 from scrapers.pakbyte.scraper import PakByteScraper
 from scrapers.woo.stores import AmdHouseScraper, RbtScraper, RedTechScraper, TechArcScraper, TechMatchedScraper
 from scrapers.zah.html.details import ZAH_DETAILS_PER_RUN, fetch_zah_details
-from scrapers.zah.html.scraper import ZahHtmlScraper, CATEGORIES as ZAH_CATS, category_url as zah_category_url
+from scrapers.zah.html.scraper import ZahHtmlScraper
 # Unused while zah's Store API 403s us; to switch back, point SCRAPERS["zah"] at partial(run_catalog, ZahScraper, "zah").
 from scrapers.zah.scraper import ZahScraper  # noqa: F401
 
@@ -43,140 +45,51 @@ from scrapers.zah.scraper import ZahScraper  # noqa: F401
 # next to whatever its cwd happened to be.
 DB_PATH = str(Path(__file__).resolve().parent / "data" / "ppc.db")
 
-
-def run_czone() -> list[dict]:
-    scraper = CzoneAllScraper()
-    results = []
-    incomplete: list[str] = []
-    for path, category in CZONE_CATS:
-        url = f"{CZONE_BASE}{path}"
-        print(f"\n  [czone/{category.upper()}]")
-        try:
-            products = scraper.scrape(url)
-        except ScrapeIncomplete as e:
-            # This category could not be fully seen — the OTHER categories in
-            # this loop may still succeed below, and their products must not
-            # be thrown away just because one category choked (that is the
-            # bug this whole exception exists to prevent). Keep collecting,
-            # then raise once every category has had its turn, carrying
-            # everything gathered so far on .partial_results.
-            print(f"    INCOMPLETE: {e}")
-            incomplete.append(f"{category}: {e}")
-            # scrape()'s own MAX_CONSECUTIVE_FAILURES raise carries forward
-            # whatever pages it collected before choking (.partial_results) —
-            # don't drop that here just because the category as a whole
-            # didn't finish.
-            partial = getattr(e, "partial_results", None) or []
-            for p in partial:
-                p["category"] = category
-            results.extend(partial)
-            continue
-        except Exception as e:
-            print(f"    ERROR: {e}")
-            continue
-        for p in products:
-            p["category"] = category
-        results.extend(products)
-    if incomplete:
-        exc = ScrapeIncomplete(f"czone: {'; '.join(incomplete)}")
-        exc.partial_results = results
-        raise exc
-    return results
-
-
-def run_zah_html() -> list[dict]:
-    """zah's HTML listing, the default zah source while its Store API is blocked."""
-    scraper = ZahHtmlScraper()
-    results = []
-    incomplete: list[str] = []
-    for slug, category in ZAH_CATS:
-        print(f"\n  [zah/{category.upper()}]")
-        try:
-            products = scraper.scrape(zah_category_url(slug))
-        except ScrapeIncomplete as e:
-            # Same contract as run_czone(): keep going, keep the partial
-            # pages, raise once at the end so the sweep is skipped.
-            print(f"    INCOMPLETE: {e}")
-            incomplete.append(f"{category}: {e}")
-            partial = getattr(e, "partial_results", None) or []
-            for p in partial:
-                p["category"] = category
-            results.extend(partial)
-            continue
-        except Exception as e:
-            print(f"    ERROR: {e}")
-            continue
-        for p in products:
-            p["category"] = category
-        results.extend(products)
-    if incomplete:
-        exc = ScrapeIncomplete(f"zah: {'; '.join(incomplete)}")
-        exc.partial_results = results
-        raise exc
-    return results
-
-
-def run_junaid() -> list[dict]:
-    scraper = JunaidTechScraper()
-    results = []
-    incomplete: list[str] = []
-    for path, category, cat_id in JT_CATS:
-        url = f"{JT_BASE}{path}"
-        print(f"\n  [junaid/{category.upper()}]")
-        try:
-            products = scraper.scrape(url, known_category_id=cat_id, category=category)
-        except ScrapeIncomplete as e:
-            print(f"    INCOMPLETE: {e}")
-            incomplete.append(f"{category}: {e}")
-            continue
-        except Exception as e:
-            print(f"    ERROR: {e}")
-            continue
-        results.extend(products)
-    if incomplete:
-        exc = ScrapeIncomplete(f"junaid: {'; '.join(incomplete)}")
-        exc.partial_results = results
-        raise exc
-    return results
+# Seconds for one source's sweep check. The slowest is 40 webx parts: 2 requests
+# each, at most 1.6 s apart (128 s), plus slow replies.
+PROBE_DEADLINE = 180.0
 
 
 def run_catalog(scraper_cls, key: str) -> list[dict]:
     """
-    One wrapper for every JSON-catalogue source (the WooCommerce stores and
-    pakbyte; zah's Store API is parked, see run_zah_html):
-    scraper_cls.CATEGORIES is [(slug, category)], and scraper.scrape(slug)
-    returns that category's rows.
+    One loop for every source: scraper_cls.CATEGORIES is [(slug, category)],
+    and scraper.scrape(slug) returns that category's rows. A category that
+    fails, however it fails, keeps its partial rows and lets the others run;
+    then the source raises once, naming the failed categories, so none of them
+    is swept on a partial view. Several slugs can feed one category: one failed
+    slug fails it.
     """
     scraper = scraper_cls()
-    results = []
+    results: list[dict] = []
     incomplete: list[str] = []
+    failed: set[str] = set()
+    raises: type[ScrapeIncomplete] = ScrapeIncomplete
     for slug, category in scraper_cls.CATEGORIES:
         print(f"\n  [{key}/{category.upper()}]")
         try:
             products = scraper.scrape(slug)
-        except ScrapeIncomplete as e:
-            print(f"    INCOMPLETE: {e}")
-            incomplete.append(f"{category}: {e}")
-            continue
         except Exception as e:
-            print(f"    ERROR: {e}")
-            continue
+            what = str(e) if isinstance(e, ScrapeIncomplete) else f"{type(e).__name__}: {e}"
+            print(f"    INCOMPLETE: {what}")
+            incomplete.append(f"{category}: {what}")
+            failed.add(category)
+            if isinstance(e, HostBlocked):
+                raises = HostBlocked
+            products = getattr(e, "partial_results", None) or []
         for p in products:
             p["category"] = category
         results.extend(products)
     if incomplete:
-        exc = ScrapeIncomplete(f"{key}: {'; '.join(incomplete)}")
-        exc.partial_results = results
-        raise exc
+        raise raises(f"{key}: {'; '.join(incomplete)}", partial_results=results, failed_categories=failed)
     return results
 
 
 SCRAPERS = {
-    "czone":       ("czone.com.pk",       run_czone),
-    "zah":         ("zahcomputers.pk",    run_zah_html),
+    "czone":       ("czone.com.pk",       partial(run_catalog, CzoneAllScraper, "czone")),
+    "zah":         ("zahcomputers.pk",    partial(run_catalog, ZahHtmlScraper, "zah")),
     "amd":         ("amdhouse.pk",        partial(run_catalog, AmdHouseScraper, "amd")),
     "rbt":         ("rbtechngames.com",   partial(run_catalog, RbtScraper, "rbt")),
-    "junaid":      ("junaidtech.pk",      run_junaid),
+    "junaid":      ("junaidtech.pk",      partial(run_catalog, JunaidTechScraper, "junaid")),
     "tech":        ("techarc.pk",         partial(run_catalog, TechArcScraper, "tech")),
     "pakbyte":     ("pakbyte.pk",         partial(run_catalog, PakByteScraper, "pakbyte")),
     "redtech":     ("redtech.pk",         partial(run_catalog, RedTechScraper, "redtech")),
@@ -186,63 +99,14 @@ SCRAPERS = {
 
 def run_source(key: str, **_kwargs) -> dict:
     """
-    Run one source end to end and report the outcome — no DB access here.
-
-    Kept deliberately DB-free: run_sources() below calls this from a worker
-    thread per source, and sqlite3 connections are not safe to share across
-    threads. Rather than hand each thread its own Database (and coordinate
-    writes from N threads), every worker only fetches/parses and returns
-    products; run_all.main() does all DB work back on the main thread once
-    every worker has finished, exactly like the old sequential loop did.
+    Run one source end to end and report the outcome. No DB access here: every
+    worker only fetches and parses, main() does all DB work on the main thread.
     """
     label, fn = SCRAPERS[key]
     print(f"\n{'='*60}")
     print(f"Running: {label}")
     print("="*60)
-    started = datetime.now(timezone.utc).isoformat()
-    results: list[dict] = []
-    error: str | None = None
-    try:
-        results = fn()
-        print(f"\n  => {len(results)} products from {label}")
-    except ScrapeIncomplete as e:
-        # Some category(ies) inside this source could not be fully seen —
-        # the run_X() functions still collect everything the OTHER
-        # categories returned and carry it on .partial_results rather than
-        # losing it. That partial list is what still gets upserted below;
-        # only the sweep (gated on `ok`) is skipped.
-        results = getattr(e, "partial_results", None) or []
-        error = f"{type(e).__name__}: {e}"
-        print(f"  INCOMPLETE: {error} — keeping {len(results)} product(s) collected before the fault")
-    except Exception as e:
-        error = f"{type(e).__name__}: {e}"
-        print(f"  SCRAPER FAILED: {error}")
-
-    # Checked by this source's own host, not by diffing the global
-    # blocked_hosts() set. Sources now run in parallel, each on its own
-    # host, so a before/after diff of the whole breaker state could catch a
-    # DIFFERENT source's host tripping in the same window and misattribute
-    # that block to this source. host_blocked(label) only answers "did MY
-    # host trip" — true only if THIS source's own fetch() calls did it.
-    if host_blocked(label):
-        error = error or f"host blocked mid-run: {label}"
-        print(f"  BLOCKED: {label} stopped responding")
-
-    # A run is trusted only if it finished cleanly AND returned something.
-    # Partial data from a blocked host is still upserted (fresh prices are
-    # worth keeping) but must not sweep — we can't tell "delisted" from
-    # "never reached" on a host that cut us off.
-    ok = bool(results) and error is None
-    if not ok:
-        if not results and error is None:
-            error = "returned 0 products"
-            print(f"  WARNING: 0 products from {label} — scraper may have failed silently")
-        print(f"  SKIP sweep for {label} — keeping existing rows (marked stale)")
-
-    return {
-        "source": label, "started": started, "products": len(results),
-        "ok": ok, "error": error, "results": results,
-    }
+    return health.attempt(label, fn)
 
 
 class _PerSourceStdout:
@@ -320,7 +184,7 @@ def run_sources(sources: list[str], **kwargs) -> list[dict]:
                 except Exception as exc:
                     results[source] = {
                         "source": source, "started": datetime.now(timezone.utc).isoformat(),
-                        "products": 0, "ok": False, "error": str(exc), "results": [],
+                        "products": 0, "ok": False, "error": str(exc), "held": None, "results": [],
                     }
     finally:
         sys.stdout = real_stdout
@@ -333,7 +197,7 @@ def run_sources(sources: list[str], **kwargs) -> list[dict]:
     return [results[s] for s in sources]
 
 
-def parse_sources(requested: list[str]) -> list[str]:
+def parse_sources(requested: list[str], registry: dict | None = None, accept_drop: bool = False) -> list[str]:
     """
     Resolve CLI/workflow source arguments against the registry.
 
@@ -342,10 +206,12 @@ def parse_sources(requested: list[str]) -> list[str]:
     exits 0 is indistinguishable from a successful run, and that result feeds
     the freshness sweep.
     """
-    known = list(SCRAPERS)
+    known = list(SCRAPERS if registry is None else registry)
     if not requested:
+        if accept_drop:
+            raise SystemExit("--accept-drop skips the sweep check: name the sources it applies to.")
         return known
-    unknown = [s for s in requested if s not in SCRAPERS]
+    unknown = [s for s in requested if s not in known]
     if unknown:
         raise SystemExit(
             f"Unknown source(s): {', '.join(unknown)}. Known: {', '.join(known)}"
@@ -353,16 +219,16 @@ def parse_sources(requested: list[str]) -> list[str]:
     return requested
 
 
-def _export_warnings(warnings: list[str]) -> None:
-    """
-    Hand health warnings to the notify job (scrape.yml: steps.scrape.outputs.
-    warnings -> needs.parts.outputs.warnings). A no-op outside Actions.
-    """
-    out = os.getenv("GITHUB_OUTPUT")
-    if not out:
-        return
-    with open(out, "a") as f:
-        f.write("warnings<<__RIGPK_WARNINGS__\n" + "\n".join(warnings) + "\n__RIGPK_WARNINGS__\n")
+def probe_parts(parts: list[dict], source: str) -> list[bool | None]:
+    """health.Probe for parts: the live check, which asks each part's retailer directly."""
+    out = []
+    for r in check_parts([{"part_id": p["id"], "source": source, "url": p["url"]} for p in parts],
+                         deadline=PROBE_DEADLINE):
+        if r["status"] == "ok":
+            out.append(bool(r["in_stock"] and r["price_pkr"] is not None))
+        else:
+            out.append(False if r["status"] == "not_found" else None)
+    return out
 
 
 def pin_trend_bucket(db, weekly: bool) -> str | None:
@@ -390,9 +256,10 @@ def main():
     do_test   = "--test"   in args
     do_strict = "--strict" in args   # CI: exit non-zero on any anomaly → self-heal
     weekly    = "--weekly" in args   # the Friday cron: new trend date + rebuild
-    args = [a for a in args if a not in ("--notify", "--test", "--strict", "--weekly")]
+    accept_drop = "--accept-drop" in args   # release a held sweep, for the named sources
+    args = [a for a in args if a not in ("--notify", "--test", "--strict", "--weekly", "--accept-drop")]
 
-    sources = parse_sources(args)
+    sources = parse_sources(args, accept_drop=accept_drop)
     to_run = {k: v for k, v in SCRAPERS.items() if k in sources}
 
     # Before any scraper thread starts: scraped_at_now() reads the env per row.
@@ -402,9 +269,9 @@ def main():
         print(f"Trend date: rows stamped {as_of}")
 
     all_results: list[dict] = []
-    # One entry per source attempted, recorded to scrape_runs afterwards.
-    # `ok` decides two things at once: whether the freshness sweep runs, and
-    # whether the retailer shows a STALE ribbon on the landing page.
+    # One entry per source attempted, recorded to scrape_runs afterwards. `ok`
+    # decides whether the retailer shows a STALE ribbon on the landing page,
+    # `held` which of its categories the freshness sweep leaves alone.
     runs: list[dict] = []
     t0 = time.time()
     reset_host_state()
@@ -415,20 +282,6 @@ def main():
     for r in run_sources(list(to_run.keys())):
         runs.append({k: v for k, v in r.items() if k != "results"})
         all_results.extend(r["results"])
-
-    if not all_results:
-        print("\nNo products scraped across any site.")
-        with get_db(DB_PATH, allow_remote_migrations=True) as db:
-            # Nothing scraped → nothing mutated, so before == after (rows kept).
-            active = db.stats()["by_source"]
-            for r in runs:
-                n = active.get(r["source"], 0)
-                db.record_scrape_run(
-                    r["source"], kind="parts", started_at=r["started"],
-                    products=r["products"], ok=False, swept=0,
-                    before_active=n, after_active=n, error=r["error"],
-                )
-        sys.exit(1)
 
     print(f"\n{'='*60}")
     print(f"Total scraped: {len(all_results)} products in {time.time()-t0:.0f}s")
@@ -442,24 +295,35 @@ def main():
 
     with get_db(DB_PATH, allow_remote_migrations=True) as db:
         # Active counts before this run mutates anything — the "before" side of the
-        # report and the health check. Captured pre-upsert so the sweep can't skew them.
+        # report and the sweep gate. Captured pre-upsert so the sweep can't skew them.
         before_active = db.stats()["by_source"]
         before_cat = db.counts_by_source_category()
 
         inserted = db.upsert_products(all_results)
 
         # Per-retailer freshness sweep: parts not seen in this run go inactive
-        # (hidden from the site) but keep their rows and price history. Sweeping
-        # is whole-source on purpose — a retailer's listing should be entirely
-        # from one run, never a mix of this run's rows and older leftovers.
+        # (hidden from the site) but keep their rows and price history. It goes
+        # category by category: one that failed to scrape, or that gate_sweep()
+        # found still for sale at the retailer, is held — its unseen parts stay
+        # up, marked STALE, for at most SCRAPE_HOLD_DAYS. Any hold fails the run.
         deactivated = 0
         swept_by_source: dict[str, int] = {}
         for r in runs:
-            swept = db.deactivate_unseen_parts(r["source"]) if r["ok"] else 0
-            swept_by_source[r["source"]] = swept
-            deactivated += swept
+            src = r["source"]
+            if not accept_drop:
+                health.gate_sweep(r, {c: n for (s, c), n in before_cat.items() if s == src},
+                                  db.unseen_parts(src), partial(probe_parts, source=src))
+            if r.get("blocked"):
+                r["known_block"] = db.known_block(src)
+            swept, r["expired"], held = db.sweep_parts(src, r["started"], r["held"], health.HOLD_DAYS)
+            swept_by_source[src] = swept + r["expired"]
+            deactivated += swept_by_source[src]
             if swept:
-                print(f"DB: {r['source']} — {swept} parts marked inactive (not seen this run)")
+                print(f"DB: {src} — {swept} parts marked inactive (not seen this run)")
+            if r["expired"]:
+                print(f"DB: {src} — {r['expired']} held parts marked inactive (hold expired)")
+            if held:
+                print(f"DB: {src} — {held} unseen parts newly held (STALE)")
 
         # zah's listing carries no descriptions: fetch a capped batch of product
         # pages for parts that still have no details. Never affects the run's outcome.
@@ -472,7 +336,6 @@ def main():
 
         # "After" side, once upsert + all sweeps have landed.
         after_active = db.stats()["by_source"]
-        after_cat = db.counts_by_source_category()
 
         for r in runs:
             src = r["source"]
@@ -490,7 +353,7 @@ def main():
 
         # Trends move once a week. A non-weekly run's rows are pinned to the
         # current date (pin_trend_bucket) and join it at the next weekly rebuild.
-        trend_rows = db.rebuild_price_trends() if weekly else None
+        trend_rows = db.rebuild_price_trends() if weekly and all_results else None
         # The only moment price_log actually changes size. /api/stats reads
         # this stored number instead of counting the table on every request.
         db.refresh_price_log_count()
@@ -498,7 +361,7 @@ def main():
         print(f"\nDB: {inserted} new price rows written to {DB_PATH}")
         print(f"DB: {deactivated} parts marked inactive this run")
         if trend_rows is None:
-            print("DB: price trends not rebuilt (not a weekly run)")
+            print("DB: price trends not rebuilt (not a weekly run, or nothing scraped)")
         else:
             print(f"DB: {trend_rows} price-trend rows computed")
         print(f"DB: {s['total_parts']} total parts, {s['total_price_rows']} total price rows")
@@ -509,25 +372,8 @@ def main():
         for src, n in sorted(s["by_source"].items()):
             print(f"  {src:30s} {n}")
 
-        # Health check: failures (a failed source, a collapsed source or
-        # category) turn --strict red; warnings (a sharp category drop) don't.
-        anomalies, warnings = health.evaluate_parts(
-            runs, before_active, after_active, before_cat, after_cat
-        )
-
-    if anomalies:
-        print(f"\n{'='*60}")
-        print(f"ANOMALIES DETECTED ({len(anomalies)}) — scrape needs a look:")
-        print("="*60)
-        for a in anomalies:
-            print(f"  ✗ {a}")
-    else:
-        print("\nHealth check: no anomalies.")
-    if warnings:
-        print(f"\nWARNINGS ({len(warnings)}) — worth a look, not a failure:")
-        for w in warnings:
-            print(f"  ! {w}")
-        _export_warnings(warnings)
+    failures, warnings = health.evaluate(runs)
+    health.report(failures, warnings)
 
     # Optional: DB integrity checks
     tests_ok = None
@@ -555,9 +401,10 @@ def main():
         )
 
     # --strict (CI): any anomaly fails the job so the self-heal workflow fires.
-    # Fresh data was still written above — this only flips the exit code.
-    if do_strict and anomalies:
-        print(f"\n--strict: exiting non-zero on {len(anomalies)} anomaly(ies).")
+    # Fresh data was still written above — this only flips the exit code. A run
+    # that scraped nothing at all fails without it, too.
+    if failures and (do_strict or not all_results):
+        print(f"\nexiting non-zero on {len(failures)} anomaly(ies).")
         sys.exit(1)
 
 

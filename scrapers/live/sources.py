@@ -28,6 +28,7 @@ from dataclasses import dataclass
 from typing import Callable
 
 from scrapers.czone.scraper import CzoneAllScraper
+from scrapers.junaidtech.scraper import JunaidTechScraper
 from scrapers.live.fetch import (Blocked, DeadlineExceeded, LiveFetchError, LiveFetcher,
                                  NotFound, Unauthorized)
 from scrapers.pakbyte.scraper import PakByteScraper
@@ -518,6 +519,7 @@ def _availability(product: dict) -> str:
 
 
 _czone = CzoneAllScraper()
+_junaid = JunaidTechScraper()
 
 
 def interpret_czone(product: dict) -> Outcome:
@@ -539,28 +541,21 @@ def interpret_czone(product: dict) -> Outcome:
 
 def interpret_junaid(product: dict) -> Outcome:
     """
-    JunaidTechScraper's rules (inline in _api_fetch; it has no parse_item):
-    the listing is requested with stockStatus "1", so only `instock` rows are
-    listed; price = price || salePrice || regularPrice. One addition: a price
-    the store hides (isHidePrice = 1) is reported as None, as czone does. The
-    junaid scraper ignores that flag; no junaid row had it set on 2026-12-01.
+    The listing is requested with stockStatus "1", so only `instock` counts;
+    price is JunaidTechScraper.parse_item's. One addition: a price the store
+    hides (isHidePrice = 1) is reported as None, as czone does. The junaid
+    scraper ignores that flag; no junaid row had it set on 2026-12-01.
     """
     stock = (product.get("productStock") or {}).get("stockStatus")
     if stock != "instock":
         return ok(None, False, _availability(product))
-    price_raw = product.get("productPrice") or {}
-    price = None
-    if isinstance(price_raw, dict):
-        if str(price_raw.get("isHidePrice", "0")) == "1":
-            return Outcome("ok", None, True, "price hidden")
-        raw = price_raw.get("price") or price_raw.get("salePrice") or price_raw.get("regularPrice")
-        try:
-            price = int(float(raw)) if raw else None
-        except (TypeError, ValueError):
-            price = None
-    elif isinstance(price_raw, (int, float)):
-        price = int(price_raw)
-    return Outcome("ok", price or None, True, "" if price else "no price")
+    price = product.get("productPrice")
+    if isinstance(price, dict) and str(price.get("isHidePrice", "0")) == "1":
+        return Outcome("ok", None, True, "price hidden")
+    row = _junaid.parse_item(product)
+    if row is None:
+        return error("product has no name or url")
+    return Outcome("ok", row["price_pkr"] or None, True, "" if row["price_pkr"] else "no price")
 
 
 # ----------------------------------------------------------------------

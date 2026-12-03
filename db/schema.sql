@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS parts (
     is_active     INTEGER NOT NULL DEFAULT 1, -- 0 = not seen in last successful scrape of its source
     last_seen_at  TEXT    DEFAULT NULL,       -- ISO 8601 UTC of the last scrape that saw this part
     delisted_at   TEXT    DEFAULT NULL,      -- ISO 8601 UTC when the sweep marked it inactive
+    held_since    TEXT    DEFAULT NULL,      -- ISO 8601 UTC start of the run that first kept it unseen (STALE chip + hold limit)
     created_at    TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
     updated_at    TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
     UNIQUE (source, source_id)
@@ -106,6 +107,7 @@ CREATE TABLE IF NOT EXISTS prebuilts (
     is_active     INTEGER NOT NULL DEFAULT 1, -- 0 = not seen in last successful scrape of its source
     last_seen_at  TEXT    DEFAULT NULL,       -- ISO 8601 UTC of the last scrape that saw this prebuilt
     delisted_at   TEXT    DEFAULT NULL,      -- ISO 8601 UTC when the sweep marked it inactive
+    held_since    TEXT    DEFAULT NULL,      -- as in parts
     created_at    TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
     updated_at    TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
     UNIQUE (source, source_id)
@@ -153,9 +155,10 @@ CREATE INDEX IF NOT EXISTS idx_trends_lookup
 -- rather than something inferred from row counts. The landing page reads the
 -- latest row per source to decide whether to show the STALE ribbon.
 --
--- ok = 1 means the run is trusted and the freshness sweep ran. ok = 0 means the
--- source could not be scraped (0 products, exception, or circuit breaker) — the
--- sweep was skipped and its existing rows were left active but are now stale.
+-- ok = 1 means the run is trusted and everything it did not see was swept.
+-- ok = 0 means at least one category could not be scraped or was held by the
+-- sweep check: its unseen rows stay active with held_since set. The run's
+-- healthy categories were still swept.
 CREATE TABLE IF NOT EXISTS scrape_runs (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     source      TEXT    NOT NULL,          -- e.g. "amdhouse.pk"
@@ -164,7 +167,7 @@ CREATE TABLE IF NOT EXISTS scrape_runs (
     finished_at TEXT    NOT NULL,          -- ISO 8601 UTC
     products    INTEGER NOT NULL DEFAULT 0,-- items the scraper returned
     ok          INTEGER NOT NULL DEFAULT 0,-- 1 = trusted run, sweep applied
-    swept       INTEGER NOT NULL DEFAULT 0,-- rows marked inactive by the sweep
+    swept       INTEGER NOT NULL DEFAULT 0,-- rows marked inactive by the sweep, expired holds included
     before_active INTEGER,                   -- active rows for this source before the run
     after_active  INTEGER,                   -- active rows for this source after the run
     error       TEXT                        -- failure summary when ok = 0

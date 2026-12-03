@@ -39,7 +39,6 @@ class AmdHouseScraper(WooStoreScraper):
     # amdhouse splits its catalogue into flat sibling categories rather than a
     # parent/child tree: "intel-motherboards" is not under "motherboards", and
     # the two share no products. Several of ours map many slugs to one category.
-    # A retired slug returns [] (not a 404), so it costs one cheap request.
     CATEGORIES = [
         ("graphics-cards",          "gpu"),
         ("itx-graphics-cards",      "gpu"),
@@ -120,9 +119,8 @@ class TechMatchedScraper(WooStoreScraper):
     BASE = "https://techmatched.pk"
     THUMB_KEY = "src"       # the listing showed the full-size image
     # techmatched flips its slugs: SEO forms ("processors-prices-in-pakistan")
-    # by 2026-11-09, back to the short ones by 2026-11-20. A stale slug returns
-    # [] (no error) and empties the category. NVMe is a sibling of the SATA
-    # slug under "storage-in-pakistan", not a child of it.
+    # by 2026-11-09, back to the short ones by 2026-11-20. NVMe is a sibling of
+    # the SATA slug under "storage-in-pakistan", not a child of it.
     CATEGORIES = [
         ("processors",                     "cpu"),
         ("graphics-card-in-pakistan",      "gpu"),
@@ -163,7 +161,7 @@ def main():
     if key not in STORES:
         sys.exit(f"usage: python -m scrapers.woo.stores {{{'|'.join(STORES)}}} [--all]")
     cls = STORES[key]
-    run_listing_cli(cls, cls.CATEGORIES, lambda slug: slug, write_db=False, default_filter="gpu")
+    run_listing_cli(cls)
 
 
 if __name__ == "__main__":

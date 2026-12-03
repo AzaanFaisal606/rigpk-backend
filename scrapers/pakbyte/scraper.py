@@ -6,6 +6,8 @@ How it works:
     returns fewer than 250 products.
   - In stock = any variant `available`. Price = the cheapest available
     variant (the listing showed the cheapest variant too).
+  - An unknown collection handle is an empty 200, so an empty one is looked up
+    in /collections.json.
   - URL is /products/<handle>, as the listing linked it.
   - Thumbnail is images[0].src, moved from cdn.shopify.com to the store's own
     /cdn/shop/ path, which is what the listing served (same file).
@@ -16,14 +18,12 @@ Usage:
     python -m scrapers.pakbyte.scraper --all    # all categories
 """
 
-import json
 import re
 import urllib.parse
 from typing import Optional
 
-from scrapers.base_scraper import BaseScraper
+from scrapers.catalog import CatalogScraper
 from scrapers.details.parse import shopify_raw
-from scrapers.exceptions import ScrapeIncomplete
 from scrapers.listing_scraper import run_listing_cli
 
 SOURCE = "pakbyte.pk"
@@ -48,12 +48,11 @@ CATEGORIES: list[tuple[str, str]] = [
 _SHOPIFY_CDN_RE = re.compile(r'^https?://cdn\.shopify\.com/s/files/(?:\d+/)+')
 
 
-class PakByteScraper(BaseScraper):
+class PakByteScraper(CatalogScraper):
 
     SOURCE = SOURCE
     CATEGORIES = CATEGORIES
-    PER_PAGE = 250
-    MAX_PAGES = 200
+    PER_PAGE = CATEGORIES_PER_PAGE = 250
 
     def api_url(self, slug: str, page: int) -> str:
         query = urllib.parse.urlencode({"limit": self.PER_PAGE, "page": page})
@@ -90,39 +89,17 @@ class PakByteScraper(BaseScraper):
             "details_raw": shopify_raw(item, SOURCE),
         }
 
-    def scrape(self, slug: str) -> list[dict]:
-        """Same failure contract as WooStoreScraper.scrape()."""
-        products: list[dict] = []
-        seen: set[str] = set()
-        for page in range(1, self.MAX_PAGES + 1):
-            try:
-                items = json.loads(self.fetch(self.api_url(slug, page)))["products"]
-                if not isinstance(items, list):
-                    raise ValueError(f"expected a list of products, got {type(items).__name__}")
-            except ScrapeIncomplete as exc:
-                exc.partial_results = products
-                raise
-            except Exception as exc:
-                err = ScrapeIncomplete(f"{SOURCE}: {slug} page {page} failed: {type(exc).__name__}: {exc}")
-                err.partial_results = products
-                raise err from exc
+    def fetch_page(self, slug: str, page: int, rows: int) -> tuple[list, Optional[int]]:
+        return self.load_list(self.api_url(slug, page), "products"), None   # no total
 
-            for item in items:
-                row = self.parse_item(item)
-                if row is None or row["url"] in seen:
-                    continue
-                seen.add(row["url"])
-                products.append(row)
-
-            if len(items) < self.PER_PAGE:
-                return products
-
-        raise ScrapeIncomplete(f"{SOURCE}: {slug} hit MAX_PAGES={self.MAX_PAGES} without finishing")
+    def list_categories(self, page: int) -> list[tuple[str, object]]:
+        return [(c["handle"], c.get("products_count")) for c in self.load_list(
+            f"{BASE}/collections.json?limit={self.CATEGORIES_PER_PAGE}&page={page}", "collections")]
 
 
 def main():
     """Standalone smoke test — does NOT write to DB."""
-    run_listing_cli(PakByteScraper, CATEGORIES, lambda slug: slug, write_db=False, default_filter="gpu")
+    run_listing_cli(PakByteScraper)
 
 
 if __name__ == "__main__":

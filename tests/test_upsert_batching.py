@@ -139,14 +139,14 @@ def test_a_second_scrape_at_a_new_time_still_logs(db):
 
 def test_seen_ids_cover_every_upserted_part(db):
     """
-    deactivate_unseen_parts() sweeps everything absent from _last_seen_ids.
+    sweep_parts() sweeps everything absent from _last_seen_ids.
     A part whose id failed to come back from RETURNING would be delisted
     moments after being scraped, so the set must be complete.
     """
     n = _PARTS_CHUNK + 5
     db.upsert_products([_p(i) for i in range(n)])
     assert len(db._last_seen_ids["czone"]) == n
-    assert db.deactivate_unseen_parts("czone") == 0
+    assert db.sweep_parts("czone", "2026-08-21T00:00:00+00:00", set(), 6) == (0, 0, 0)
 
 
 def test_two_sources_keep_separate_seen_id_sets(db):

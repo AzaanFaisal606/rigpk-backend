@@ -1,7 +1,7 @@
 """
 Shared skeleton for the paginated HTML listing scrapers. Only zah's HTML
-scraper uses it now (czone moved to the webx API 2026-11-09): the WooCommerce and Shopify retailers read JSON (scrapers/woo/,
-scrapers/pakbyte/). run_listing_cli() below is shared by all of them.
+scraper uses it now: the other retailers read JSON (scrapers/catalog.py).
+run_listing_cli() below is shared by all of them.
 
 The listing scrapers previously carried their own copy of: the pagination
 loop, the consecutive-failure bound, the total-count extraction, the
@@ -25,12 +25,12 @@ suite pins per retailer — every subclass gets it for free from `card_blocks`
 and `parse_card`, but a subclass with an irregular page shape can still
 override it directly instead of forcing an awkward `card_blocks` split.
 """
-import os
 import sys
 from collections import Counter
 from typing import Iterable, Optional
 
 from scrapers.base_scraper import BaseScraper, is_http_404
+from scrapers.catalog import shortfall_slack
 from scrapers.exceptions import ScrapeIncomplete
 
 
@@ -40,12 +40,6 @@ class ListingScraper(BaseScraper):
     # Pages in a row whose every card was skipped, before giving up when the
     # site reports no total.
     MAX_SKIPPED_PAGES = 10
-    # Not read by scrape() itself — inter-page spacing is already covered by
-    # BaseScraper.fetch()'s per-host _pace(). Kept as a documented config
-    # surface (some subclasses previously had their own, inconsistent value
-    # here — 1.0 for czone, 1.2 everywhere else — despite both doing nothing
-    # beyond what fetch() already did on every call).
-    PAGE_DELAY = 1.2
 
     # Set by each subclass to the value it stamps on every product's
     # "source" field — also used to label ScrapeIncomplete messages so a
@@ -118,22 +112,20 @@ class ListingScraper(BaseScraper):
                 # "something is actually wrong"; this template method was the
                 # one place that fetched pages and never consulted it.
                 #
-                # Page 1 is deliberately excluded: a 404 there means the
-                # category URL itself is dead, which IS a fault worth
-                # reporting. And this must not set `pages_skipped` — a page
-                # that never existed is not a page we failed to see, so it
-                # must not trigger the incomplete-scrape raise below and
-                # suppress the freshness sweep.
-                if page > 1 and is_http_404(exc):
-                    break
+                # This must not set `pages_skipped`: a page that never
+                # existed is not a page we failed to see. Page 1 is the
+                # exception: a 404 there means the category URL is dead.
+                if is_http_404(exc):
+                    if page > 1:
+                        break
+                    raise ScrapeIncomplete(
+                        f"{self.SOURCE}: {page_url} is a 404 (category renamed or removed)") from exc
                 failures += 1
                 pages_skipped = True
                 if failures >= self.MAX_CONSECUTIVE_FAILURES:
-                    err = ScrapeIncomplete(
-                        f"{self.SOURCE}: {failures} consecutive page failures at page {page}"
-                    )
-                    err.partial_results = products
-                    raise err from exc
+                    raise ScrapeIncomplete(
+                        f"{self.SOURCE}: {failures} consecutive page failures at page {page}",
+                        partial_results=products) from exc
                 continue
 
             if total is None:
@@ -141,7 +133,6 @@ class ListingScraper(BaseScraper):
 
             items = self._parse_page(html)
             cards = max(len(items), len(list(self.card_blocks(html))))
-            cards_seen += cards
             new = 0
             for item in items:
                 if item["url"] in seen:
@@ -149,6 +140,10 @@ class ListingScraper(BaseScraper):
                 seen.add(item["url"])
                 products.append(item)
                 new += 1
+
+            # A repeated page (past the end, the site serves page 1 again) adds nothing.
+            if new or not items:
+                cards_seen += cards
 
             if cards and not items:
                 # Every card skipped (sold out). Keep paging while the site's
@@ -180,87 +175,50 @@ class ListingScraper(BaseScraper):
             # run_all.py's `ok = bool(results) and error is None`), which
             # then runs the freshness sweep and delists whatever that
             # skipped page would have contributed.
-            err = ScrapeIncomplete(
-                f"{self.SOURCE}: at least one page failed to fetch before the scrape ended"
-            )
-            err.partial_results = products
-            raise err
+            raise ScrapeIncomplete(
+                f"{self.SOURCE}: at least one page failed to fetch before the scrape ended",
+                partial_results=products)
+        if total is not None and cards_seen < total - shortfall_slack(total):
+            raise ScrapeIncomplete(f"{self.SOURCE}: saw {cards_seen} of {total} listing cards for {url}",
+                                   partial_results=products)
 
         return products
 
 
 # --------------------------------------------------------------------------
-# Shared `python -m scrapers.<name>` entry point. Seven near-identical
-# main()s previously differed only in: whether they write to the DB, which
-# single category they smoke-test by default, and whether --all overrides
-# that default. Both flavours are covered here. The JSON scrapers use it too,
-# passing the identity as url_for since their scrape() takes a slug.
+# Shared `python -m scrapers.<name>` entry point, for every part scraper.
 # --------------------------------------------------------------------------
 
-def run_and_persist(scraper: BaseScraper, resolved: list[tuple[str, str]], *, write_db: bool) -> None:
-    """resolved: [(url_or_slug, our_category), ...] already built by the caller."""
-    all_results: list[dict] = []
-    for url, category in resolved:
-        print(f"\n[{category.upper()}] {url}")
+def run_listing_cli(scraper_cls, default_filter: str = "gpu") -> None:
+    """Smoke test, no DB write: `default_filter`'s categories only, or every one with --all."""
+    scraper = scraper_cls()
+    counts: Counter = Counter()
+    sample: list[dict] = []
+    for slug, category in scraper_cls.CATEGORIES:
+        if category != default_filter and "--all" not in sys.argv:
+            continue
+        print(f"\n[{category.upper()}] {slug}")
         try:
-            products = scraper.scrape(url)
+            products = scraper.scrape(slug)
         except ScrapeIncomplete as e:
             print(f"  INCOMPLETE: {e}")
-            products = getattr(e, "partial_results", None) or []
-        for p in products:
-            p["category"] = category
+            products = e.partial_results or []
         print(f"  => {len(products)} products")
-        all_results.extend(products)
+        counts[category] += len(products)
+        sample = sample or products[:3]
 
-    if not all_results:
+    if not sample:
         print("No products scraped.")
         sys.exit(1)
 
-    print(f"\nTotal: {len(all_results)} products")
-    for cat, n in sorted(Counter(p["category"] for p in all_results).items()):
+    print(f"\nTotal: {sum(counts.values())} products")
+    for cat, n in sorted(counts.items()):
         print(f"  {cat:15s} {n}")
-
-    if not write_db:
-        print("\n--- sample products ---")
-        for p in all_results[:3]:
-            print(f"  name:  {p['name'][:80]}")
-            print(f"  price: {p['price_pkr']}")
-            print(f"  url:   {p['url']}")
-            print(f"  thumb: {(p['thumbnail_url'] or '')[:80]}")
-            print()
-        print("(no DB write — standalone smoke test)")
-        return
-
-    sys.path.insert(0, os.path.normpath(os.path.join(os.path.dirname(__file__), "..")))
-    from db.database import get_db
-    db_path = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "data", "ppc.db"))
-    # Standalone smoke test — writes rows, never schema.
-    with get_db(db_path, allow_remote_migrations=False) as db:
-        inserted = db.upsert_products(all_results)
-        print(f"\nDB: {inserted} price rows written to {db_path}")
-        stats = db.stats()
-        print(f"DB stats: {stats['total_parts']} total parts, {stats['total_price_rows']} price rows")
-
-
-def run_listing_cli(
-    scraper_cls,
-    categories: list[tuple],
-    url_for,
-    *,
-    write_db: bool = True,
-    default_filter: Optional[str] = None,
-) -> None:
-    """
-    categories: module-level CATEGORIES — (slug_or_path, our_category, ...) tuples.
-    url_for: slug_or_path -> whatever scraper_cls.scrape() takes.
-    write_db=False is the "standalone smoke test" flavour (every scraper but
-    czone): defaults to `default_filter`'s category alone unless the process
-    was invoked with --all.
-    """
-    scraper = scraper_cls()
-    cats = categories
-    if not write_db:
-        only_default = "--all" not in sys.argv
-        cats = [c for c in categories if c[1] == default_filter] if only_default else categories
-    resolved = [(url_for(c[0]), c[1]) for c in cats]
-    run_and_persist(scraper, resolved, write_db=write_db)
+    print("\n--- sample products ---")
+    for p in sample:
+        print(f"  name:  {p['name'][:80]}")
+        print(f"  price: {p['price_pkr']}")
+        print(f"  url:   {p['url']}")
+        print(f"  thumb: {(p['thumbnail_url'] or '')[:80]}")
+        print()
+    print("(no DB write — standalone smoke test)")

@@ -226,14 +226,18 @@ _GPU_MODELS = frozenset({
     "RTX 2060 Super", "RTX 2060",
     # NVIDIA GTX 16 (Turing, budget/used)
     "GTX 1660 Ti", "GTX 1660 Super", "GTX 1660", "GTX 1650 Super", "GTX 1650", "GTX 1630",
+    # NVIDIA GTX 10 (Pascal, budget/used)
+    "GTX 1060", "GTX 1050 Ti",
     # AMD RX 9000 (RDNA4)
-    "RX 9070 XT", "RX 9070 GRE", "RX 9070", "RX 9060 XT", "RX 9060",
+    "RX 9070 XT", "RX 9070 GRE", "RX 9070", "RX 9060 XT", "RX 9060", "RX 9050",
     # AMD RX 7000 (RDNA3)
     "RX 7900 XTX", "RX 7900 XT", "RX 7900 GRE", "RX 7800 XT", "RX 7700 XT",
     "RX 7650 GRE", "RX 7600 XT", "RX 7600",
     # AMD RX 6000 (RDNA2)
     "RX 6950 XT", "RX 6900 XT", "RX 6800 XT", "RX 6800", "RX 6750 XT", "RX 6700 XT",
     "RX 6650 XT", "RX 6600 XT", "RX 6600", "RX 6500 XT", "RX 6400",
+    # AMD RX 5000 / RX 500 (budget/used)
+    "RX 5700 XT", "RX 5600 XT", "RX 5500 XT", "RX 590", "RX 580", "RX 570",
     # Intel Arc
     "Arc B580", "Arc B570", "Arc A770", "Arc A750", "Arc A580", "Arc A380",
 })
@@ -244,8 +248,8 @@ _GPU_NVIDIA_RE = re.compile(
     r'\b(RTX|GTX)\s*™?\s*(\d{4})\s*(Ti\s*Super|Ti|Super)?',
     re.IGNORECASE,
 )
-# AMD Radeon: RX + 4-digit number + optional XTX/XT/GRE.
-_GPU_AMD_RE = re.compile(r'\bRX\s*(\d{4})\s*(XTX|XT|GRE)?', re.IGNORECASE)
+# AMD Radeon: RX + 3-4 digit number + optional XTX/XT/GRE.
+_GPU_AMD_RE = re.compile(r'\bRX\s*(\d{3,4})\s*(XTX|XT|GRE)?', re.IGNORECASE)
 # Intel Arc: "Arc A770", "Arc B580".
 _GPU_ARC_RE = re.compile(r'\bArc\s+([AB]\d{3})\b', re.IGNORECASE)
 
@@ -293,29 +297,39 @@ _CPU_MODELS = frozenset({
     "Ryzen 7 9850X3D", "Ryzen 7 9800X3D", "Ryzen 7 9700X", "Ryzen 5 9600X", "Ryzen 5 9600",
     "Ryzen 5 9500F",
     # AMD Ryzen 8000G/F (Zen 4, AM5)
-    "Ryzen 7 8700G", "Ryzen 5 8600G", "Ryzen 5 8500G", "Ryzen 5 8400F",
+    "Ryzen 7 8700G", "Ryzen 7 8700F", "Ryzen 5 8600G", "Ryzen 5 8500G", "Ryzen 5 8400F",
     # AMD Ryzen 7000 (Zen 4)
     "Ryzen 9 7950X3D", "Ryzen 9 7950X", "Ryzen 9 7900X3D", "Ryzen 9 7900X", "Ryzen 9 7900",
-    "Ryzen 7 7800X3D", "Ryzen 7 7700X", "Ryzen 7 7700", "Ryzen 5 7600X", "Ryzen 5 7600",
+    "Ryzen 7 7800X3D", "Ryzen 7 7700X", "Ryzen 7 7700", "Ryzen 5 7600X3D", "Ryzen 5 7600X", "Ryzen 5 7600",
     "Ryzen 5 7500F",
     # AMD Ryzen 5000 (Zen 3)
     "Ryzen 9 5950X", "Ryzen 9 5900X", "Ryzen 7 5800X3D", "Ryzen 7 5800X", "Ryzen 7 5700X3D",
-    "Ryzen 7 5700X", "Ryzen 7 5700G", "Ryzen 5 5600X", "Ryzen 5 5600G", "Ryzen 5 5600",
+    "Ryzen 7 5700X", "Ryzen 7 5700G", "Ryzen 5 5600XT", "Ryzen 5 5600X", "Ryzen 5 5600G", "Ryzen 5 5600",
     "Ryzen 5 5500X3D", "Ryzen 5 5500",
+    # AMD Ryzen 4000 (Zen 2, AM4)
+    "Ryzen 5 4600G", "Ryzen 5 4500", "Ryzen 3 4100",
     # AMD Ryzen 3000 (Zen 2)
-    "Ryzen 9 3900X", "Ryzen 7 3700X", "Ryzen 5 3600X", "Ryzen 5 3600", "Ryzen 5 3400G",
+    "Ryzen 9 3900X", "Ryzen 7 3700X", "Ryzen 5 3600X", "Ryzen 5 3600", "Ryzen 5 3500X", "Ryzen 5 3400G",
     "Ryzen 3 3300X", "Ryzen 3 3100",
+    # AMD Ryzen 2000 (Zen+)
+    "Ryzen 5 2600X", "Ryzen 5 2600",
     # Intel Core Ultra 200S (Arrow Lake)
-    "Ultra 9 285K", "Ultra 7 265K", "Ultra 7 265KF", "Ultra 5 245K", "Ultra 5 245KF",
+    # (250K and 270K only exist as "Plus")
+    "Ultra 9 285K", "Ultra 9 285", "Ultra 7 270K", "Ultra 7 265K", "Ultra 7 265KF", "Ultra 7 265",
+    "Ultra 5 250K", "Ultra 5 245K", "Ultra 5 245KF",
     # Intel 14th gen
-    "i9-14900K", "i9-14900KF", "i9-14900F", "i7-14700K", "i7-14700KF", "i7-14700F",
-    "i5-14600K", "i5-14600KF", "i5-14400F", "i3-14100F",
+    "i9-14900K", "i9-14900KF", "i9-14900F", "i9-14900", "i7-14700K", "i7-14700KF", "i7-14700F", "i7-14700",
+    "i5-14600K", "i5-14600KF", "i5-14400F", "i5-14400", "i3-14100F",
     # Intel 13th gen
-    "i9-13900K", "i9-13900KF", "i9-13900F", "i7-13700K", "i7-13700KF", "i7-13700F",
-    "i5-13600K", "i5-13600KF", "i5-13400F", "i3-13100F",
+    "i9-13900K", "i9-13900KF", "i9-13900F", "i7-13700K", "i7-13700KF", "i7-13700F", "i7-13700",
+    "i5-13600K", "i5-13600KF", "i5-13400F", "i5-13400", "i3-13100F",
     # Intel 12th gen
-    "i9-12900K", "i9-12900KF", "i7-12700K", "i7-12700KF", "i7-12700F", "i5-12600K",
-    "i5-12600KF", "i5-12400F", "i3-12100F",
+    "i9-12900K", "i9-12900KF", "i7-12700K", "i7-12700KF", "i7-12700F", "i7-12700", "i5-12600K",
+    "i5-12600KF", "i5-12400F", "i5-12400", "i3-12100F", "i3-12100",
+    # Intel 11th gen
+    "i9-11900K", "i9-11900KF", "i5-11400F",
+    # Intel 10th gen
+    "i7-10700", "i5-10400F", "i3-10100F",
 })
 
 # Intel Core (legacy naming): i3/i5/i7/i9 + 4-5 digit number + optional letter suffix.
@@ -443,7 +457,12 @@ _CHIPSET_SOCKETS: dict[str, str] = {
 }
 
 
-_PSU_WATTS_RE = re.compile(r'\b(\d{3,4})W\b', re.IGNORECASE)
+# "750W", "750 W", "550 Watt(s)", "EB550W" (glued to the model).
+_PSU_WATTS_RE = re.compile(r'(?<!\d)(\d{3,4})[\s-]?W(?:atts?)?\b', re.IGNORECASE)
+# Names with no unit: "RM850e", "CX650", "MWE Gold 850 V3", "SP-1000".
+_PSU_MODEL_WATTS_RE = re.compile(
+    r'(?<![\w.])(?:[A-Z]{1,4}-?)?(\d{3,4})[A-Z]{0,3}(?![\w.])', re.IGNORECASE,
+)
 _PSU_RATING_RE = re.compile(
     r'80[\s-]*(?:plus|\+)\s*(Bronze|Silver|Gold|Platinum|Titanium|White)',
     re.IGNORECASE,
@@ -459,7 +478,14 @@ def _extract_wattage(name: str) -> Optional[str]:
         w = int(m.group(1))
         if 300 <= w <= 2000:
             return f"{w}W"
-    return None
+        return None
+    # PSU model numbers carry the wattage in steps of 50. Only when the name
+    # has exactly one such number: two would be a guess.
+    candidates = {
+        w for w in map(int, _PSU_MODEL_WATTS_RE.findall(name))
+        if 400 <= w <= 1700 and w % 50 == 0
+    }
+    return f"{candidates.pop()}W" if len(candidates) == 1 else None
 
 
 def _extract_psu_rating(name: str) -> Optional[str]:

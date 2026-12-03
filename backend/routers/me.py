@@ -157,7 +157,8 @@ def _site(part: Optional[dict], last_ok_run: Optional[str]) -> Optional[dict]:
     What the website says, dated by the newer of the row's own time
     (delisted_at if inactive, else last_seen_at) and its source's last ok
     scrape. An ok run confirms every part of its source: it saw it, or it left
-    it delisted (seeing it would have reactivated it). last_seen_at alone isn't
+    it delisted (seeing it would have reactivated it), and it holds none back
+    (a hold fails the run). last_seen_at alone isn't
     enough for active parts either: a midweek run stamps the weekly date.
     """
     if part is None:
@@ -166,7 +167,8 @@ def _site(part: Optional[dict], last_ok_run: Optional[str]) -> Optional[dict]:
     own_at, run_at = _parse_ts(as_of), _parse_ts(last_ok_run)
     if run_at is not None and (own_at is None or run_at > own_at):
         as_of = last_ok_run
-    return {"price_pkr": part["latest_price"], "is_active": part["is_active"], "as_of": as_of}
+    return {"price_pkr": part["latest_price"], "is_active": part["is_active"], "as_of": as_of,
+            "stale": part["stale"]}
 
 
 def _current(item: dict, site: Optional[dict]) -> Optional[dict]:
@@ -332,11 +334,15 @@ def list_bookmarks(user_id: UserId, db: Db):
 
 @router.put("/bookmarks/{part_id}")
 def add_bookmark(part_id: int, user_id: UserId, db: Db):
-    if part_id not in db.get_parts_for_items([part_id]):
+    part = db.get_parts_for_items([part_id]).get(part_id)
+    if part is None:
         raise HTTPException(status_code=404, detail="Part not found")
-    # Only at the cap does it matter whether this one is already bookmarked
-    # (re-adding stays idempotent); below it, skip the extra read.
-    if db.count_bookmarks(user_id) >= MAX_BOOKMARKS and part_id not in db.list_bookmark_ids(user_id):
+    gone = not part["is_active"] or part["latest_price"] is None
+    # Re-adding stays idempotent, but whether this one is already bookmarked
+    # only matters when it would be refused; otherwise skip the extra read.
+    if (gone or db.count_bookmarks(user_id) >= MAX_BOOKMARKS) and part_id not in db.list_bookmark_ids(user_id):
+        if gone:
+            raise HTTPException(status_code=410, detail="Part is out of stock")
         raise HTTPException(status_code=409, detail=f"You can bookmark up to {MAX_BOOKMARKS} parts")
     db.add_bookmark(user_id, part_id)
     return {"part_id": part_id, "bookmarked": True}

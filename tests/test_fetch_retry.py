@@ -328,3 +328,14 @@ def test_user_agent_is_not_browser_like():
     assert "Mozilla" not in ua
     assert "Chrome" not in ua
     assert "RigPK" in ua
+
+
+def test_last_headers_are_kept_from_a_success(monkeypatch):
+    class WithHeaders(FakeResponse):
+        headers = {"X-WP-Total": "12"}
+
+    scraper = DummyScraper()
+    assert scraper.last_headers is None
+    monkeypatch.setattr(urllib.request, "urlopen", lambda req, timeout=None: WithHeaders(b"ok"))
+    scraper.fetch(URL)
+    assert scraper.last_headers["X-WP-Total"] == "12"

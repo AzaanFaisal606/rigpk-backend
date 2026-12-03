@@ -16,8 +16,13 @@ class ScrapeIncomplete(Exception):
     ever reach the freshness sweep. Returning a short list instead of raising
     is what produced the techmatched amputation (653 -> 254 -> 163).
 
-    Orchestrators (run_all.py, run_prebuilts.py) may stash whatever products
-    were collected before the fault on `partial_results` / `valid_categories`
-    (a plain attribute, not a constructor arg) so a failure partway through
-    one category doesn't discard data the other categories already collected.
+    `partial_results` carries whatever was collected before the fault, so the
+    fresh prices still reach the database. `failed_categories` names the ones
+    that could not be read in full; None means it can't be told, so all of them.
     """
+
+    def __init__(self, *args, partial_results: list[dict] | None = None,
+                 failed_categories: set[str] | None = None):
+        super().__init__(*args)
+        self.partial_results = partial_results
+        self.failed_categories = failed_categories

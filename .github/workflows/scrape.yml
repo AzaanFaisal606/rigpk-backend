@@ -31,6 +31,11 @@ on:
         type: boolean
         required: false
         default: false
+      accept_drop:
+        description: "Release a held sweep: delist what is missing without asking the retailer (needs `sources`, parts only)"
+        type: boolean
+        required: false
+        default: false
 
 # Never let two scrape runs overlap — fetch() pacing assumes one process per
 # host. A manual run won't cancel an in-progress scheduled one; it queues.
@@ -57,7 +62,7 @@ jobs:
   parts:
     runs-on: ubuntu-latest
     timeout-minutes: 150
-    # Health warnings (a sharp category drop that isn't a failure) for Discord.
+    # Health warnings (a confirmed drop, a repeated block) for Discord.
     outputs:
       warnings: ${{ steps.scrape.outputs.warnings }}
     env:
@@ -68,6 +73,8 @@ jobs:
       # trend date and rebuilds trends. Any other run is pinned to the current
       # trend date by run_all.py, so a midweek run can't add a stray point.
       WEEKLY: ${{ (github.event_name == 'schedule' || github.event.inputs.weekly == 'true') && '--weekly' || '' }}
+      # run_all.py refuses it without named sources.
+      ACCEPT_DROP: ${{ github.event.inputs.accept_drop == 'true' && '--accept-drop' || '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -80,14 +87,13 @@ jobs:
       # continue-on-error so the "mark failed" step can run and turn the job red
       # deliberately — that keeps the job's `result` a clean failure (not a
       # mid-step abort) for the notify job and self-heal to read.
-      # --strict: any anomaly (failed source, suspicious count drop, a category
-      # that scraped zero) exits non-zero.
+      # --strict: any anomaly (a failed source, a held sweep) exits non-zero.
       # inputs.sources is empty on schedule / a plain dispatch → scrape all.
       # A manual run can pass e.g. "zah" to scrape one source (fast debug loop).
       - name: Scrape parts
         id: scrape
         continue-on-error: true
-        run: python run_all.py $SOURCES --strict $WEEKLY
+        run: python run_all.py $SOURCES --strict $WEEKLY $ACCEPT_DROP
 
       - name: Mark job failed if parts scrape failed
         if: steps.scrape.outcome == 'failure'
@@ -110,6 +116,8 @@ jobs:
     if: ${{ always() && github.event.inputs.skip_prebuilts != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    outputs:
+      warnings: ${{ steps.scrape.outputs.warnings }}
     env:
       TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
       TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
@@ -176,7 +184,9 @@ jobs:
       # Warnings travel via env, never interpolated into run:.
       - name: Notify Discord
         env:
-          HEALTH_WARNINGS: ${{ needs.parts.outputs.warnings }}
+          HEALTH_WARNINGS: |
+            ${{ needs.parts.outputs.warnings }}
+            ${{ needs.prebuilts.outputs.warnings }}
         run: >
           python scripts/notify_discord.py
           --parts-status ${{ needs.parts.result }}

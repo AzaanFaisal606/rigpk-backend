@@ -35,24 +35,38 @@ def test_details_returns_parsed_layers(client, seeded_db):
     r = client.get(f"/api/parts/{pid}/details")
     assert r.status_code == 200
     body = r.json()
-    assert set(body) == {"overview", "highlights", "specs"}
+    assert set(body) == {"overview", "highlights", "specs", "is_active", "price_pkr", "stale"}
+    assert (body["is_active"], body["price_pkr"]) == (True, 20000)
     assert body["specs"], "redtech PSU fixture has a spec table"
     assert all(len(row) == 3 for row in body["specs"])
     assert "raw" not in body
-    assert "max-age" in r.headers["cache-control"]
 
 
 def test_details_missing_row_is_empty_not_404(client, seeded_db):
     pid = _part_id(seeded_db, "https://czone.com.pk/product/rtx-4060-0")
     r = client.get(f"/api/parts/{pid}/details")
     assert r.status_code == 200
-    assert r.json() == {"overview": None, "highlights": [], "specs": []}
+    assert r.json() == {"overview": None, "highlights": [], "specs": [],
+                        "is_active": True, "price_pkr": 80000, "stale": False}
 
 
 def test_details_unknown_id_is_empty(client):
     r = client.get("/api/parts/999999999/details")
     assert r.status_code == 200
-    assert r.json()["specs"] == []
+    assert r.json() == {"overview": None, "highlights": [], "specs": [],
+                        "is_active": None, "price_pkr": None, "stale": False}
+
+
+def test_details_report_a_delisted_part(client, seeded_db):
+    pid = _part_id(seeded_db, "https://czone.com.pk/product/rtx-4060-0")
+    db = Database(seeded_db, allow_remote_migrations=False)
+    try:
+        db._conn.execute("UPDATE parts SET is_active = 0 WHERE id = ?", (pid,))
+        db._conn.commit()
+    finally:
+        db.close()
+    body = client.get(f"/api/parts/{pid}/details").json()
+    assert (body["is_active"], body["price_pkr"]) == (False, 80000)
 
 
 def test_details_rejects_bad_id(client):

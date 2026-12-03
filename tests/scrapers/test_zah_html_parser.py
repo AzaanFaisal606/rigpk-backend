@@ -176,3 +176,33 @@ def test_scrape_stops_on_an_empty_page_without_a_total():
     s.fetch = fake_fetch
     assert [p["name"] for p in s.scrape(url)] == ["One", "Two"]
     assert fetched == [url, f"{url}?page=2", f"{url}?page=3"]
+
+
+def test_a_dead_category_url_fails_at_once_by_name():
+    import urllib.error
+
+    from scrapers.exceptions import ScrapeIncomplete
+
+    url, calls = category_url("renamed"), []
+
+    def fetch(u):
+        calls.append(u)
+        raise RuntimeError("HTTP 404") from urllib.error.HTTPError(u, 404, "nf", None, None)
+
+    s = ZahHtmlScraper()
+    s.fetch = fetch
+    with pytest.raises(ScrapeIncomplete, match="category/renamed/ is a 404"):
+        s.scrape(url)
+    assert len(calls) == 1
+
+
+def test_a_listing_short_of_the_hero_total_is_incomplete():
+    """Past the end zah serves page 1 again; those repeats must not count as seen."""
+    from scrapers.exceptions import ScrapeIncomplete
+
+    page1 = _page(*(_card(i, f"p{i}", f"N{i}", "Rs 100") for i in range(4)), total=8)
+    s = ZahHtmlScraper()
+    s.fetch = lambda u: page1
+    with pytest.raises(ScrapeIncomplete, match="4 of 8") as exc:
+        s.scrape(category_url("sata-ssd"))
+    assert len(exc.value.partial_results) == 4

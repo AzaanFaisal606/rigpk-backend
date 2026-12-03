@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
 """
-Mark the site's cached catalogue pages stale after a scrape writes the DB.
+Refresh the site's caches of scraped data after a scrape writes the DB.
 
-The frontend caches every page built from scraped data (home, trends, part,
-model and budget pages, the sitemap) under one cache tag and keeps it until
-told otherwise: a page rebuild is an ISR write, and Vercel Hobby allows 200k
-write units a month. This script tells Vercel the data changed. Each tagged
-page then rebuilds once, on its next visit, and keeps serving the old copy
-until that rebuild is done (stale-while-revalidate, not a purge).
+The frontend keeps scraped data until told otherwise, under two tags
+(frontend/lib/catalog-cache.ts), each refreshed its own way:
+
+- `catalog`, the stored pages (home, trends, part, model and budget pages, the
+  sitemap): marked stale. Each page rebuilds once, on its next visit, and serves
+  the old copy meanwhile: an instant page beats waiting for Render to wake, and
+  each rebuild is an ISR write (Vercel Hobby allows 200k write units a month).
+- `catalog-live`, the data behind pages rendered on every visit (market lists,
+  prebuilts): deleted, so the next visit waits for fresh data. Marked stale, it
+  would still be served once, delisted parts included.
 
 It calls Vercel's REST API rather than a route on the site, because the site's
 firewall challenges non-browser clients.
@@ -18,8 +22,8 @@ this themselves). After a local run, e.g. `python run_all.py zah`:
     python scripts/refresh_site_cache.py
 
 Env: VERCEL_TOKEN (secret) and VERCEL_TEAM_ID, from .env or GitHub secrets.
-VERCEL_PROJECT defaults to ppc-frontend. Exits 1 when the call fails, so the
-workflow step can report it.
+VERCEL_PROJECT defaults to ppc-frontend. Both calls are always tried; exits 1
+when either failed, so the workflow step can report it.
 """
 
 import json
@@ -35,18 +39,24 @@ try:
 except Exception:
     pass
 
-# Must match CATALOG_TAG in frontend/lib/catalog-cache.ts.
+# Must match the tags in frontend/lib/catalog-cache.ts.
 CATALOG_TAG = "catalog"
+LIVE_TAG = "catalog-live"
 DEFAULT_PROJECT = "ppc-frontend"
-API_URL = "https://api.vercel.com/v1/edge-cache/invalidate-by-tags"
+API_URL = "https://api.vercel.com/v1/edge-cache"
+# (Vercel action, tag)
+STEPS = (
+    ("invalidate-by-tags", CATALOG_TAG),
+    ("dangerously-delete-by-tags", LIVE_TAG),
+)
 
 
 def build_request(token: str, team_id: str, project: str,
-                  tags: list[str]) -> urllib.request.Request:
+                  action: str, tag: str) -> urllib.request.Request:
     qs = urllib.parse.urlencode({"projectIdOrName": project, "teamId": team_id})
-    body = json.dumps({"tags": tags, "target": "production"}).encode()
+    body = json.dumps({"tags": [tag], "target": "production"}).encode()
     return urllib.request.Request(
-        f"{API_URL}?{qs}",
+        f"{API_URL}/{action}?{qs}",
         data=body,
         method="POST",
         headers={
@@ -56,10 +66,10 @@ def build_request(token: str, team_id: str, project: str,
     )
 
 
-def refresh(token: str, team_id: str, project: str = DEFAULT_PROJECT,
-            tags: list[str] | None = None, opener=urllib.request.urlopen) -> None:
-    """Invalidate the tags; raises RuntimeError on any failure."""
-    req = build_request(token, team_id, project, tags or [CATALOG_TAG])
+def refresh(token: str, team_id: str, project: str, action: str, tag: str,
+            opener=urllib.request.urlopen) -> None:
+    """Run one action on one tag; raises RuntimeError on any failure."""
+    req = build_request(token, team_id, project, action, tag)
     try:
         with opener(req, timeout=30) as resp:
             if resp.status != 200:
@@ -80,14 +90,15 @@ def main() -> int:
         print("ERROR: VERCEL_TOKEN and VERCEL_TEAM_ID must be set; "
               "the site keeps serving its old pages until this runs.")
         return 1
-    try:
-        refresh(token, team_id, project)
-    except RuntimeError as e:
-        print(f"ERROR: site cache refresh failed: {e}")
-        return 1
-    print(f"Marked cache tag '{CATALOG_TAG}' stale on {project}; "
-          "pages rebuild on their next visit.")
-    return 0
+    failed = False
+    for action, tag in STEPS:
+        try:
+            refresh(token, team_id, project, action, tag)
+            print(f"{action} '{tag}' on {project}: done")
+        except RuntimeError as e:
+            failed = True
+            print(f"ERROR: site cache refresh failed: {action} '{tag}': {e}")
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

@@ -124,13 +124,21 @@ class FakeStore(WooStoreScraper):
     BASE = "https://store.test"
     CATEGORIES = [("gpus", "gpu")]
 
-    def __init__(self, pages):
+    def __init__(self, pages, total=None, categories=("gpus",)):
         # pages: {page: list of items | Exception | raw str}
         self.pages = pages
+        self.last_headers = {"X-WP-Total": str(total)} if total is not None else None
+        self.categories = categories        # tuple of slugs | Exception
         self.requested: list[str] = []
 
     def fetch(self, url, *a, **k):
         self.requested.append(url)
+        if "/products/categories?" in url:
+            if isinstance(self.categories, Exception):
+                raise self.categories
+            page = int(url.rsplit("=", 1)[1])
+            slugs = self.categories[(page - 1) * 100:page * 100]
+            return "\ufeff" + json.dumps([{"slug": c, "count": 3} for c in slugs])
         page = int(urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)["page"][0])
         content = self.pages.get(page, [])
         if isinstance(content, Exception):
@@ -169,8 +177,48 @@ def test_query_uses_the_slug_and_never_stock_status(make_items):
     assert "stock_status" not in url                  # zah's robots.txt disallows it
 
 
-def test_an_empty_category_is_not_an_error():
-    assert FakeStore({1: []}).scrape("gpus") == []
+def test_an_empty_category_the_store_knows_is_not_an_error():
+    store = FakeStore({1: []}, categories=tuple(f"c{i}" for i in range(100)) + ("gpus", "cpus"))
+    assert store.scrape("gpus") == [] and store.scrape("cpus") == []
+    asked = [u for u in store.requested if "categories" in u]
+    assert len(asked) == 2, "two pages, fetched once per run"
+    assert "?per_page=" not in asked[0], "rbt's and redtech's robots.txt disallow it as the first parameter"
+    assert "hide_empty=false" in asked[0]
+
+
+def test_an_unknown_slug_fails_by_name_and_prints_the_stores_slugs(capsys):
+    store = FakeStore({1: []}, categories=("graphics-card", "cpus"))
+    with pytest.raises(ScrapeIncomplete, match="unknown category slug 'gpus'"):
+        store.scrape("gpus")
+    with pytest.raises(ScrapeIncomplete, match="'rams'"):
+        store.scrape("rams")
+    assert capsys.readouterr().out.count("graphics-card (3)") == 1
+
+
+def test_an_empty_category_with_no_category_list_is_incomplete():
+    with pytest.raises(ScrapeIncomplete, match="category list failed"):
+        FakeStore({1: []}, categories=RuntimeError("HTTP 500")).scrape("gpus")
+
+
+def test_a_listing_short_of_the_stores_total_is_incomplete(make_items):
+    with pytest.raises(ScrapeIncomplete, match="40 of 50") as exc:
+        FakeStore({1: make_items(0, 40)}, total=50).scrape("gpus")
+    assert len(exc.value.partial_results) == 40
+    assert len(FakeStore({1: make_items(0, 48)}, total=50).scrape("gpus")) == 48, "products move while we page"
+
+
+def test_the_total_counts_sold_out_rows_too(make_items):
+    items = make_items(0, 50)
+    for i in items[10:]:
+        i["is_in_stock"] = False
+    store = FakeStore({1: items}, total=50)
+    assert len(store.scrape("gpus")) == 10 and len(store.requested) == 1
+
+
+def test_an_item_that_crashes_the_parser_is_incomplete(make_items):
+    with pytest.raises(ScrapeIncomplete) as exc:
+        FakeStore({1: make_items(0, 3) + ["not a product"]}).scrape("gpus")
+    assert len(exc.value.partial_results) == 3
 
 
 def test_a_failed_page_raises_with_partial_results(make_items):

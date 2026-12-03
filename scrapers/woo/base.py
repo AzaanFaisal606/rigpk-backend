@@ -5,9 +5,10 @@ How it works:
   - GET {BASE}/wp-json/wc/store/v1/products?category=<slug>&per_page=100&page=N
     Public, no auth, same bot UA as everything else. `category` takes the
     product_cat slug and includes child categories. An unknown slug returns
-    `[]` with a 200, not a 404.
-  - Paginate until a page returns fewer than PER_PAGE items. The X-WP-Total
-    headers exist, but fetch() returns the body only.
+    `[]` with a 200, not a 404, so an empty category is looked up in
+    /products/categories before it is believed (CatalogScraper).
+  - Paginate until a page returns fewer than PER_PAGE items, then check the
+    rows against X-WP-Total.
   - Stock and price come from JSON fields, not theme markup: skip
     `is_in_stock: false` and price <= 0 ("call for price").
   - Never send `stock_status=`: zah's robots.txt disallows it. Stock is
@@ -18,23 +19,15 @@ the API name carries text the shop page hides. See docs/api.md.
 """
 
 import html as _html
-import json
 import urllib.parse
 from typing import Optional
 
-from scrapers.base_scraper import BaseScraper
+from scrapers.catalog import CatalogScraper
 from scrapers.details.parse import woo_raw
-from scrapers.exceptions import ScrapeIncomplete
 
 
-class WooStoreScraper(BaseScraper):
-    SOURCE = ""
+class WooStoreScraper(CatalogScraper):
     BASE = ""
-    # (product_cat slug, our category). Several slugs may map to one category.
-    CATEGORIES: list[tuple[str, str]] = []
-
-    PER_PAGE = 100
-    MAX_PAGES = 200
     # Which images[0] URL to store. "thumbnail" is the shop-card crop; a site
     # whose listing showed the full-size image uses "src" so stored URLs
     # don't churn.
@@ -75,45 +68,16 @@ class WooStoreScraper(BaseScraper):
             "details_raw": woo_raw(item, self.SOURCE),
         }
 
-    def scrape(self, slug: str) -> list[dict]:
-        """
-        Every in-stock, priced product in one category. Never returns a
-        truncated harvest as complete: a page that fails (after fetch()'s own
-        retries) raises ScrapeIncomplete carrying what came before it on
-        .partial_results. HostBlocked, itself a ScrapeIncomplete, propagates
-        with the same attribute. A category that is empty on page 1 is not an
-        error: a sold-out category is legitimate, and health.py judges the run.
-        """
-        products: list[dict] = []
-        seen: set[str] = set()
-        for page in range(1, self.MAX_PAGES + 1):
-            try:
-                # lstrip: techarc.pk prefixes replies with a UTF-8 BOM, which json.loads rejects.
-                items = json.loads(self.fetch(self.api_url(slug, page)).lstrip("\ufeff"))
-                if not isinstance(items, list):
-                    # An error object ({"code": ..., "message": ...}) or a
-                    # challenge page that happens to parse. Not a page of
-                    # products, and not an empty one either.
-                    raise ValueError(f"expected a JSON list, got {type(items).__name__}")
-            except ScrapeIncomplete as exc:
-                exc.partial_results = products
-                raise
-            except Exception as exc:
-                err = ScrapeIncomplete(f"{self.SOURCE}: {slug} page {page} failed: {type(exc).__name__}: {exc}")
-                err.partial_results = products
-                raise err from exc
+    def fetch_page(self, slug: str, page: int, rows: int) -> tuple[list, Optional[int]]:
+        items = self.load_list(self.api_url(slug, page))
+        # Every product in the category, sold out included. Header lookup is
+        # case-insensitive, which matters: stores differ.
+        total = (self.last_headers or {}).get("X-WP-Total")
+        return items, int(total) if total else None
 
-            for item in items:
-                row = self.parse_item(item)
-                if row is None or row["url"] in seen:
-                    continue
-                seen.add(row["url"])
-                products.append(row)
-
-            if len(items) < self.PER_PAGE:
-                return products
-
-        # No partial results, same as ListingScraper: a store serving full
-        # pages forever is broken, so trust nothing collected.
-        raise ScrapeIncomplete(f"{self.SOURCE}: {slug} hit MAX_PAGES={self.MAX_PAGES} without finishing")
-
+    def list_categories(self, page: int) -> list[tuple[str, object]]:
+        # per_page must not come first: rbt's and redtech's robots.txt
+        # disallow `?per_page=`.
+        return [(c["slug"], c.get("count")) for c in self.load_list(
+            f"{self.BASE}/wp-json/wc/store/v1/products/categories"
+            f"?hide_empty=false&per_page={self.CATEGORIES_PER_PAGE}&page={page}")]

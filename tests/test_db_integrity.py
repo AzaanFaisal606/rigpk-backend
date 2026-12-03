@@ -63,7 +63,7 @@ def test_inactive_parts_keep_their_history(db):
         "name": "Asus GeForce RTX 4060 0", "price_pkr": 79000,
         "url": "https://czone.com.pk/product/rtx-4060-0", "category": "gpu",
         "source": "czone", "scraped_at": "2026-08-21T00:00:00Z"}])
-    db.deactivate_unseen_parts("czone")
+    db.sweep_parts("czone", "2026-08-21T00:00:00+00:00", set(), 6)
     swept = db._conn.execute(
         "SELECT id FROM parts WHERE is_active = 0 LIMIT 1"
     ).fetchone()

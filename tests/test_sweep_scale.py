@@ -29,7 +29,7 @@ def test_sweep_handles_thousands_of_seen_ids(db):
     db.upsert_products([_p(i) for i in range(3000)])
     # Next run sees the first 2,500 only.
     db.upsert_products([_p(i, at="2026-08-21T00:00:00Z") for i in range(2500)])
-    swept = db.deactivate_unseen_parts("pakbyte")
+    swept = db.sweep_parts("pakbyte", "2026-08-21T00:00:00+00:00", set(), 6).swept
     assert swept == 500
     active = db._conn.execute(
         "SELECT COUNT(*) FROM parts WHERE is_active = 1"
@@ -45,7 +45,7 @@ def test_sweep_is_scoped_to_its_source(db):
         "source": "czone", "scraped_at": "2026-08-14T00:00:00Z",
     }])
     db.upsert_products([_p(2, at="2026-08-21T00:00:00Z")])
-    db.deactivate_unseen_parts("pakbyte")
+    db.sweep_parts("pakbyte", "2026-08-21T00:00:00+00:00", set(), 6)
     czone_active = db._conn.execute(
         "SELECT is_active FROM parts WHERE source = 'czone'"
     ).fetchone()["is_active"]

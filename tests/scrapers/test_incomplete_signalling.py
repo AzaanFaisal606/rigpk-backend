@@ -8,7 +8,7 @@ could not be extracted, or the host blocked us mid-run). The orchestrator
   - never let ONE category's ScrapeIncomplete get silently absorbed into
     "0 products for that category" while the other categories look clean
     (the routed finding this file exists to pin down — confirmed live in
-    every run_X() wrapper, now run_czone/run_junaid/run_catalog);
+    every per-source loop, now run_all.run_catalog);
   - still upsert whatever products the categories that DID succeed returned;
   - skip the freshness sweep for that source.
 """
@@ -21,18 +21,6 @@ from scrapers.listing_scraper import ListingScraper
 # ----------------------------------------------------------------------
 # ScrapeIncomplete itself: shared module, HostBlocked is one
 # ----------------------------------------------------------------------
-
-def test_junaidtech_reexports_the_shared_exception():
-    """
-    ScrapeIncomplete used to be defined locally in junaidtech/scraper.py.
-    It now lives in scrapers/exceptions.py; junaidtech (and every other
-    caller) must still expose/accept the same class, not a lookalike.
-    """
-    from scrapers.exceptions import ScrapeIncomplete as Shared
-    from scrapers.junaidtech.scraper import ScrapeIncomplete as ViaJunaid
-
-    assert ViaJunaid is Shared
-
 
 def test_host_blocked_propagates_as_scrape_incomplete():
     """
@@ -50,72 +38,6 @@ def test_host_blocked_propagates_as_scrape_incomplete():
 # The routed finding: one category's ScrapeIncomplete must not amputate the
 # others, and must not be swallowed into a clean-looking empty return.
 # ----------------------------------------------------------------------
-
-def test_run_czone_keeps_other_categories_and_flags_incomplete(monkeypatch):
-    import run_all
-
-    def fake_scrape(self, url):
-        if "graphic-cards" in url:  # the gpu category's path fragment
-            raise ScrapeIncomplete("czone: 3 consecutive page failures")
-        return [{
-            "name": f"Product for {url}", "price_pkr": 10000, "url": url,
-            "category": "", "source": "czone.com.pk", "scraped_at": "t",
-            "thumbnail_url": None,
-        }]
-
-    monkeypatch.setattr(run_all.CzoneAllScraper, "scrape", fake_scrape)
-
-    with pytest.raises(ScrapeIncomplete) as exc:
-        run_all.run_czone()
-
-    partial = exc.value.partial_results
-    assert len(partial) == len(run_all.CZONE_CATS) - 1, (
-        "every category except the one that raised must still be collected"
-    )
-    assert all("graphic-cards" not in p["url"] for p in partial), (
-        "the failed gpu category's products must not appear in the partial harvest"
-    )
-
-
-def test_run_czone_keeps_partial_results_from_a_failed_category(monkeypatch):
-    """
-    scrape() itself can raise ScrapeIncomplete with .partial_results set (the
-    MAX_CONSECUTIVE_FAILURES case — pages fetched before the fault). run_czone()
-    must fold those into its own results, not just the categories that fully
-    succeeded, or a category that got 4 good pages before choking on page 5
-    contributes nothing at all.
-    """
-    import run_all
-
-    def fake_scrape(self, url):
-        if "graphic-cards" in url:  # the gpu category's path fragment
-            exc = ScrapeIncomplete("czone: 3 consecutive page failures")
-            exc.partial_results = [{
-                "name": "partial gpu product", "price_pkr": 5000, "url": url,
-                "category": "", "source": "czone.com.pk", "scraped_at": "t",
-                "thumbnail_url": None,
-            }]
-            raise exc
-        return [{
-            "name": f"Product for {url}", "price_pkr": 10000, "url": url,
-            "category": "", "source": "czone.com.pk", "scraped_at": "t",
-            "thumbnail_url": None,
-        }]
-
-    monkeypatch.setattr(run_all.CzoneAllScraper, "scrape", fake_scrape)
-
-    with pytest.raises(ScrapeIncomplete) as exc:
-        run_all.run_czone()
-
-    partial = exc.value.partial_results
-    assert len(partial) == len(run_all.CZONE_CATS), (
-        "the failed category's own partial harvest must be folded in "
-        "alongside every category that fully succeeded"
-    )
-    gpu_rows = [p for p in partial if p["name"] == "partial gpu product"]
-    assert len(gpu_rows) == 1
-    assert gpu_rows[0]["category"] == "gpu"
-
 
 def test_run_catalog_keeps_other_categories_and_flags_incomplete(monkeypatch):
     """The shared JSON-source wrapper: same contract as run_czone."""
@@ -144,49 +66,67 @@ def test_run_catalog_keeps_other_categories_and_flags_incomplete(monkeypatch):
     assert "https://amdhouse.pk/product/processors/" not in by_url
 
 
-def test_every_json_source_is_wired_to_run_catalog():
-    import run_all
-
-    for key in ("amd", "rbt", "tech", "pakbyte", "redtech", "techmatched"):
-        label, fn = run_all.SCRAPERS[key]
-        assert fn.func is run_all.run_catalog and fn.args[1] == key
-        assert fn.args[0].SOURCE == label
-
-
-def test_zah_is_wired_to_the_html_scraper():
-    """zah's Store API 403s us, so the HTML listing is the default zah source."""
+def test_a_failed_category_keeps_its_partial_rows(monkeypatch):
     import run_all
     from scrapers.zah.html.scraper import ZahHtmlScraper
-
-    label, fn = run_all.SCRAPERS["zah"]
-    assert fn is run_all.run_zah_html
-    assert ZahHtmlScraper.SOURCE == label
-
-
-def test_run_zah_html_keeps_partial_results_and_flags_incomplete(monkeypatch):
-    """Same contract as run_czone: other categories and the failed one's partial pages survive."""
-    import run_all
 
     def fake_scrape(self, url):
         row = {"name": f"Product for {url}", "price_pkr": 10000, "url": url,
                "category": "", "source": "zahcomputers.pk", "scraped_at": "t",
                "thumbnail_url": None}
         if "/graphics-cards/" in url:
-            exc = ScrapeIncomplete("zahcomputers.pk: 3 consecutive page failures")
-            exc.partial_results = [row]
-            raise exc
+            raise ScrapeIncomplete("zahcomputers.pk: 3 consecutive page failures", partial_results=[row])
         return [row]
 
-    monkeypatch.setattr(run_all.ZahHtmlScraper, "scrape", fake_scrape)
+    monkeypatch.setattr(ZahHtmlScraper, "scrape", fake_scrape)
 
     with pytest.raises(ScrapeIncomplete) as exc:
-        run_all.run_zah_html()
+        run_all.run_catalog(ZahHtmlScraper, "zah")
 
     assert str(exc.value).startswith("zah: gpu: ")
     partial = exc.value.partial_results
-    assert len(partial) == len(run_all.ZAH_CATS)
+    assert len(partial) == len(ZahHtmlScraper.CATEGORIES)
     gpu = [p for p in partial if "/graphics-cards/" in p["url"]]
     assert len(gpu) == 1 and gpu[0]["category"] == "gpu"
+
+
+def test_a_crash_in_one_category_makes_the_source_incomplete(monkeypatch):
+    """The sweep hole: a bare except used to swallow it and the category was swept."""
+    import run_all
+    from scrapers.czone.scraper import CzoneAllScraper
+
+    def fake_scrape(self, path):
+        if "hard-drives" in path:
+            raise KeyError("productName")
+        return []
+
+    monkeypatch.setattr(CzoneAllScraper, "scrape", fake_scrape)
+    with pytest.raises(ScrapeIncomplete, match="hdd: KeyError"):
+        run_all.run_catalog(CzoneAllScraper, "czone")
+
+
+def test_a_blocked_category_raises_host_blocked(monkeypatch):
+    """pakbyte, czone and junaid fetch from hosts other than their source label."""
+    import run_all
+    from scrapers.base_scraper import HostBlocked
+    from scrapers.junaidtech.scraper import JunaidTechScraper
+
+    def blocked(self, path):
+        raise HostBlocked("frontapi.mywebx.pk is blocked")
+
+    monkeypatch.setattr(JunaidTechScraper, "scrape", blocked)
+    r = run_all.run_source("junaid")
+    assert r["blocked"] and r["error"].startswith("blocked: HostBlocked: junaid: gpu: ")
+
+
+def test_every_source_is_wired_to_the_one_loop():
+    """zah's Store API 403s us, so the HTML listing is the default zah source."""
+    import run_all
+
+    for key, (label, fn) in run_all.SCRAPERS.items():
+        assert fn.func is run_all.run_catalog and fn.args[1] == key
+        assert fn.args[0].SOURCE == label and fn.args[0].CATEGORIES
+    assert run_all.SCRAPERS["zah"][1].args[0].__name__ == "ZahHtmlScraper"
 
 
 def test_incomplete_run_is_not_ok_and_does_not_sweep(tmp_path, monkeypatch):
@@ -355,7 +295,7 @@ def test_read_deadline_bounds_a_stalled_trickling_body(monkeypatch):
 # consecutive-failure counter reset. Left unfixed, ListingScraper.scrape()
 # returns normally (no exception at all), run_all's `ok = bool(results)
 # and error is None` reads that as a clean success, and
-# deactivate_unseen_parts then delists every product the skipped page
+# sweep_parts then delists every product the skipped page
 # would have contributed.
 # ----------------------------------------------------------------------
 

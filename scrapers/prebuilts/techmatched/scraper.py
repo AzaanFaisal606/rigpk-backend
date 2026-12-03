@@ -12,8 +12,6 @@ slugs like GV-2.7, GV-5.8, etc.
 
 import html as html_module
 import re
-import sys
-import time
 
 from scrapers.prebuilts.base_prebuilt_scraper import BasePrebuiltScraper, is_sold_out
 
@@ -32,7 +30,6 @@ CAT_SLUGS = (
     "professional-value-builds",
     "ai-builds",
 )
-MAX_PAGES = 10  # safety cap; no build category is close to this many pages
 
 _PLACEHOLDER = "woocommerce-placeholder"
 
@@ -70,66 +67,8 @@ _LABEL_MAP = {
 
 class TechMatchedScraper(BasePrebuiltScraper):
 
-    def scrape_all(self) -> list[dict]:
-        all_links: list[str] = []
-        seen_links: set[str] = set()
-
-        for slug in CAT_SLUGS:
-            cat_url = f"{BASE}/product-category/{slug}/"
-            for page in range(1, MAX_PAGES + 1):
-                url = cat_url if page == 1 else f"{cat_url}page/{page}/"
-                print(f"  [techmatched] {slug} page {page}: {url}")
-                try:
-                    html = self.fetch(url)
-                except RuntimeError as e:
-                    print(f"  [techmatched] fetch error: {e}")
-                    break
-
-                links = self._extract_product_links(html)
-                if not links:
-                    print(f"  [techmatched] no products on {slug} page {page} — done.")
-                    break
-
-                new = [l for l in links if l not in seen_links]
-                for l in new:
-                    seen_links.add(l)
-                all_links.extend(new)
-                print(f"    {len(new)} new links (running total: {len(all_links)})")
-
-                # A page whose links were all already seen means WooCommerce
-                # served the last page again (no real page N) — stop this slug.
-                if not new:
-                    break
-                time.sleep(self.PAGE_DELAY)
-
-        print(f"  [techmatched] {len(all_links)} unique product URLs")
-
-        results: list[dict] = []
-        for product_url in all_links:
-            print(f"    -> {product_url}")
-            try:
-                p_html = self.fetch(product_url)
-                item = self._parse_product(p_html, product_url)
-                if item:
-                    results.append(item)
-            except Exception as e:
-                print(f"    ERROR: {e}")
-            time.sleep(self.PAGE_DELAY)
-
-        return results
-
-    def _extract_product_links(self, html: str) -> list[str]:
-        links = re.findall(
-            r'href="(https://techmatched\.pk/product/[^"?#]+)"',
-            html,
-        )
-        seen: set[str] = set()
-        result = []
-        for l in links:
-            if l not in seen:
-                seen.add(l)
-                result.append(l)
-        return result
+    SOURCE = SOURCE
+    CAT_URLS = [f"{BASE}/product-category/{slug}/" for slug in CAT_SLUGS]
 
     def _parse_product(self, html: str, url: str) -> dict | None:
         if is_sold_out(html):

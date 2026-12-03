@@ -87,6 +87,12 @@ def test_host_blocked_mid_run_literal_yields_expected_phrase():
     assert out == "Site blocked automated requests during this run"
 
 
+def test_blocked_and_held_sweep_yield_expected_phrases():
+    assert _safe_error("blocked: ScrapeIncomplete: zah: gpu: 403") == "Site blocked automated requests during this run"
+    out = _safe_error("sweep held: ram: 31 of 31 missing, 10/10 checked still for sale")
+    assert out == "Too many listings went missing — older ones kept while we check"
+
+
 def test_returned_0_products_yields_expected_phrase():
     out = _safe_error("returned 0 products")
     assert out == "Scraper completed but found no listings"

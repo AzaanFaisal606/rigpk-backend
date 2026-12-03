@@ -101,7 +101,7 @@ def test_every_route_returns_site_current_and_check_count(me_client, auth_header
                           "last_checked_at", "check_count"}
         assert b["check_count"] == 0
         gpu = _item(b, "gpu")
-        assert gpu["site"] == {"price_pkr": 80000, "is_active": True, "as_of": "2026-08-14T00:00:00Z"}
+        assert gpu["site"] == {"price_pkr": 80000, "is_active": True, "as_of": "2026-08-14T00:00:00Z", "stale": False}
         assert gpu["current"]["from"] == "site"
     b = _check(me_client, hdr, bid).json()
     assert b["check_count"] == 1
@@ -212,7 +212,7 @@ def test_builder_parts(me_client, auth_header, set_part, core):
     assert d["slots"]["gpu"] == {"qty": 2, "part": {
         "id": GPU1, "source": "czone", "name": "Asus GeForce RTX 4060 0", "category": "gpu",
         "url": "https://czone.com.pk/product/rtx-4060-0", "thumbnail_url": None, "price_pkr": 80000,
-        "specs": {"model": "RTX 4060", "condition": "Used"}, "condition": "Used", "is_active": True}}
+        "specs": {"model": "RTX 4060", "condition": "Used"}, "condition": "Used", "is_active": True, "stale": False}}
     cpu = d["slots"]["cpu"]["part"]
     assert (cpu["is_active"], cpu["price_pkr"], cpu["specs"], cpu["condition"]) == (False, 60000, None, None)
 
@@ -252,7 +252,8 @@ def test_check_after_delisting_wins_until_a_later_scrape(delisted, run):
     item = delisted()
     assert item["current"] == {"price_pkr": 80000, "in_stock": False,
                                "as_of": "2026-12-11T00:00:00+00:00", "from": "site"}
-    assert item["site"] == {"price_pkr": 80000, "is_active": False, "as_of": "2026-12-11T00:00:00+00:00"}
+    assert item["site"] == {"price_pkr": 80000, "is_active": False, "as_of": "2026-12-11T00:00:00+00:00",
+                            "stale": False}
 
 
 @pytest.mark.parametrize("source, kw", [

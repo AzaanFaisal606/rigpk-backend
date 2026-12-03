@@ -13,6 +13,28 @@ def test_unknown_part_is_404(me_client, auth_header):
     assert me_client.put("/api/me/bookmarks/999999", headers=auth_header()).status_code == 404
 
 
+def test_out_of_stock_part_is_410(me_client, auth_header, set_part):
+    hdr = auth_header()
+    # Opens the database first: opening backfills a missing latest_price.
+    me_client.get("/api/me/bookmarks/ids", headers=hdr)
+    set_part(GPU1, is_active=0)
+    set_part(GPU2, latest_price=None)
+    for pid in (GPU1, GPU2):
+        assert me_client.put(f"/api/me/bookmarks/{pid}", headers=hdr).status_code == 410
+    assert me_client.get("/api/me/bookmarks/ids", headers=hdr).json() == {"ids": []}
+
+
+def test_existing_bookmark_survives_selling_out(me_client, auth_header, set_part):
+    hdr = auth_header()
+    me_client.put(f"/api/me/bookmarks/{GPU1}", headers=hdr)
+    set_part(GPU1, is_active=0)
+    assert me_client.put(f"/api/me/bookmarks/{GPU1}", headers=hdr).status_code == 200
+    assert me_client.get("/api/me/bookmarks/ids", headers=hdr).json() == {"ids": [GPU1]}
+    # Removed, it can't be saved again.
+    assert me_client.delete(f"/api/me/bookmarks/{GPU1}", headers=hdr).status_code == 200
+    assert me_client.put(f"/api/me/bookmarks/{GPU1}", headers=hdr).status_code == 410
+
+
 def test_201st_bookmark_is_409(me_client, auth_header, seeded_db):
     import sqlite3
 

@@ -94,6 +94,8 @@ jobs:
 
       - name: Notify Discord
         if: always() && steps.resolve.outputs.valid == 'yes'
+        env:
+          HEALTH_WARNINGS: ${{ steps.scrape.outputs.warnings }}
         run: >
           python scripts/notify_discord.py
           --parts-status ${{ steps.scrape.outcome }}

@@ -38,7 +38,7 @@ def test_sweep_stamps_delisted_at(db):
     ids = [r["id"] for r in db._conn.execute("SELECT id FROM parts ORDER BY id")]
     # Second run sees only the first product -> the second is swept.
     db.upsert_products([_product(1, at="2026-08-21T00:00:00Z")])
-    db.deactivate_unseen_parts("czone")
+    db.sweep_parts("czone", "2026-08-21T00:00:00+00:00", set(), 6)
 
     status = db.resolve_part_status(ids)
     assert status[ids[0]]["is_active"] is True
@@ -51,7 +51,7 @@ def test_relisting_clears_delisted_at(db):
     db.upsert_products([_product(1), _product(2)])
     ids = [r["id"] for r in db._conn.execute("SELECT id FROM parts ORDER BY id")]
     db.upsert_products([_product(1, at="2026-08-21T00:00:00Z")])
-    db.deactivate_unseen_parts("czone")
+    db.sweep_parts("czone", "2026-08-21T00:00:00+00:00", set(), 6)
     assert db.resolve_part_status(ids)[ids[1]]["delisted_at"] is not None
 
     db.upsert_products([_product(1, at="2026-08-28T00:00:00Z"),

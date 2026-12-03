@@ -177,7 +177,7 @@ class AccountsMixin:
     def list_bookmarks(self, user_id: str) -> list[dict]:
         """
         Bookmarked parts in the `Part` shape /api/parts returns, plus
-        is_active and bookmarked_at, newest bookmark first. Deliberately NOT
+        is_active, stale and bookmarked_at, newest bookmark first. Deliberately NOT
         filtered on is_active or price: a delisted part comes back flagged.
         """
         rows = self._conn.execute(
@@ -185,7 +185,8 @@ class AccountsMixin:
             SELECT p.id, p.source, p.name, p.category, p.url, p.thumbnail_url,
                    p.last_seen_at, p.latest_price AS price_pkr,
                    json_extract(p.specs, '$.condition') AS condition,
-                   p.is_active, b.created_at AS bookmarked_at
+                   p.is_active, p.held_since IS NOT NULL AS stale,
+                   b.created_at AS bookmarked_at
             FROM bookmarks b
             JOIN parts p ON p.id = b.part_id
             WHERE b.user_id = ?
@@ -197,6 +198,7 @@ class AccountsMixin:
         for r in rows:
             d = dict(r)
             d["is_active"] = bool(d["is_active"])
+            d["stale"] = bool(d["stale"])
             out.append(d)
         return out
 
@@ -239,10 +241,11 @@ class AccountsMixin:
             chunk = ids[i:i + _IDS_CHUNK]
             placeholders = ",".join("?" * len(chunk))
             for r in self._conn.execute(
-                f"SELECT {cols} FROM parts WHERE id IN ({placeholders})", chunk
+                f"SELECT {cols}, held_since IS NOT NULL AS stale FROM parts WHERE id IN ({placeholders})", chunk
             ).fetchall():
                 d = dict(r)
                 d["is_active"] = bool(d["is_active"])
+                d["stale"] = bool(d["stale"])
                 out[d["id"]] = d
         return out
 

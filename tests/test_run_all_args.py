@@ -28,3 +28,18 @@ def test_unknown_source_exits_nonzero():
 def test_shell_metacharacters_are_rejected():
     with pytest.raises(SystemExit):
         parse_sources(["czone; rm -rf /"])
+
+
+def test_accept_drop_needs_named_sources():
+    with pytest.raises(SystemExit):
+        parse_sources([], accept_drop=True)
+    assert parse_sources(["czone"], accept_drop=True) == ["czone"]
+
+
+def test_prebuilts_reject_an_unknown_name_even_next_to_a_known_one(monkeypatch):
+    from scrapers.prebuilts import run_prebuilts
+
+    monkeypatch.setattr("sys.argv", ["run_prebuilts", "redtech", "not-a-store"])
+    with pytest.raises(SystemExit) as exc:
+        run_prebuilts.main()
+    assert exc.value.code != 0

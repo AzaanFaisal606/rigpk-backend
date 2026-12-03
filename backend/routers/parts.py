@@ -27,6 +27,8 @@ class PartItem(BaseModel):
     specs: Optional[dict[str, Any]] = None
     # "Used" / "Open Box" / "Refurbished"; null means new.
     condition: Optional[str] = None
+    # Held: the last scrape of its source could not re-check it.
+    stale: bool = False
 
 
 class PartsResponse(BaseModel):
@@ -80,18 +82,21 @@ class SearchIndexResponse(BaseModel):
 # original. The `error` text stored in scrape_runs and surfaced through
 # `source_health()` into `/api/stats` is produced entirely by this repo's
 # own scrapers (scrapers/exceptions.py, scrapers/base_scraper.py,
-# run_all.py, scrapers/prebuilts/run_prebuilts.py), so its useful shapes are
+# scrapers/health.py), so its useful shapes are
 # a small, known set: `ScrapeIncomplete: ...`, `HostBlocked: ...`,
 # `RuntimeError: Failed to fetch ...: HTTP 403`, `TimeoutError: ...`,
-# `returned 0 products`/`returned 0 prebuilts`, `host blocked mid-run: ...`.
+# `returned 0 products`/`returned 0 prebuilts`, `blocked: ...` and
+# `sweep held: ...` (scrapers/health.py), `host blocked mid-run: ...` (old rows).
 # Anything that doesn't match one of those shapes — however it's
 # structured, ASCII or not — falls straight through to
 # `_SAFE_ERROR_FALLBACK`.
 _KNOWN_ERROR_PREFIXES: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"^HostBlocked\b"),
      "Site blocked automated requests during this run"),
-    (re.compile(r"^host blocked mid-run\b"),
+    (re.compile(r"^(?:blocked:|host blocked mid-run\b)"),
      "Site blocked automated requests during this run"),
+    (re.compile(r"^sweep held:"),
+     "Too many listings went missing — older ones kept while we check"),
     (re.compile(r"^ScrapeIncomplete\b"),
      "Scrape did not finish — some pages could not be read"),
     (re.compile(r"^TimeoutError\b"),
@@ -277,7 +282,7 @@ def get_search_index(response: Response, category: str = Query(...), db: Databas
     # Cloudflare fronts Render, so repeat hits are served from edge cache and
     # the client revalidates cheaply with If-None-Match.
     response.headers["ETag"] = f'"{payload["version"]}"'
-    response.headers["Cache-Control"] = "public, max-age=3600, stale-while-revalidate=86400"
+    response.headers["Cache-Control"] = "public, max-age=3600, stale-while-revalidate=3600"
     return payload
 
 
@@ -286,6 +291,14 @@ class PartDetails(BaseModel):
     highlights: list[str] = []
     # Retailer rows as [group | null, label, value], labels as the store wrote them.
     specs: list[list[Optional[str]]] = []
+
+
+class PartDetailsWithStock(PartDetails):
+    # The part as it is now, so a popup opened from an old list can correct
+    # itself. Null for an unknown id.
+    is_active: Optional[bool] = None
+    price_pkr: Optional[int] = None
+    stale: bool = False
 
 
 class PartPage(PartItem):
@@ -299,7 +312,10 @@ class SitemapPart(BaseModel):
     last_seen_at: Optional[str] = None
 
 
-_PAGE_CACHE = "public, max-age=3600, stale-while-revalidate=86400"
+_SITEMAP_CACHE = "public, max-age=3600, stale-while-revalidate=86400"
+
+# Anything that says whether a part is in stock: short, and never served stale.
+_STOCK_CACHE = "public, max-age=300"
 
 # Each uncached sitemap call reads every indexable part (~4 x 7.7k rows with
 # the COUNT check). Cloudflare's cache is keyed by URL, so a query string
@@ -323,7 +339,7 @@ def get_parts_sitemap(response: Response, db: Database = Depends(get_database)):
     global _sitemap_cache
     now = time.monotonic()
     if _sitemap_cache is not None and (now - _sitemap_cache[1]) < _SITEMAP_TTL_SECONDS:
-        response.headers["Cache-Control"] = _PAGE_CACHE
+        response.headers["Cache-Control"] = _SITEMAP_CACHE
         return _sitemap_cache[0]
     try:
         rows = db.list_indexable_parts()
@@ -331,7 +347,7 @@ def get_parts_sitemap(response: Response, db: Database = Depends(get_database)):
         logger.exception("sitemap parts short read")
         raise HTTPException(status_code=503, detail="sitemap temporarily unavailable")
     _sitemap_cache = (rows, now)
-    response.headers["Cache-Control"] = _PAGE_CACHE
+    response.headers["Cache-Control"] = _SITEMAP_CACHE
     return rows
 
 
@@ -346,25 +362,25 @@ def get_part_page(part_id: int, response: Response, db: Database = Depends(get_d
     p = db.get_part_page(part_id)
     if p is None:
         raise HTTPException(status_code=404, detail="part not found")
-    response.headers["Cache-Control"] = _PAGE_CACHE
+    response.headers["Cache-Control"] = _STOCK_CACHE
     return p
 
 
-@router.get("/parts/{part_id}/details", response_model=PartDetails)
+@router.get("/parts/{part_id}/details", response_model=PartDetailsWithStock)
 def get_part_details(part_id: int, response: Response, db: Database = Depends(get_database)):
     """
-    Retailer description for the product popup. A part with no stored row
-    (zah page not fetched yet, unknown id) gets an empty body, not a 404: the
-    popup already has the part itself from the list it was opened from, and
-    an empty body just shows "no details from this retailer".
+    Retailer description plus current stock and price, for the product popup.
+    A part with no stored row (zah page not fetched yet, unknown id) gets empty
+    details, not a 404: the popup already has the part itself from the list it
+    was opened from, and shows "no details from this retailer".
     """
     if part_id <= 0:
         raise HTTPException(status_code=400, detail="part_id must be a positive integer")
-    d = db.get_part_details(part_id)
-    response.headers["Cache-Control"] = "public, max-age=3600, stale-while-revalidate=86400"
-    if d is None:
-        return PartDetails()
-    return PartDetails(overview=d["overview"], highlights=d["highlights"], specs=d["specs"])
+    p = db.get_part_page(part_id)
+    response.headers["Cache-Control"] = _STOCK_CACHE
+    if p is None:
+        return PartDetailsWithStock()
+    return {**p["details"], "is_active": p["is_active"], "price_pkr": p["price_pkr"], "stale": p["stale"]}
 
 
 @router.get("/parts", response_model=PartsResponse)

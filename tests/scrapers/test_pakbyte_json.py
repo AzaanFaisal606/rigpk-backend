@@ -77,6 +77,8 @@ class FakePakByte(PakByteScraper):
 
     def fetch(self, url, *a, **k):
         self.requested.append(url)
+        if "/collections.json" in url:
+            return json.dumps({"collections": [{"handle": "graphic-cards", "products_count": 9}]})
         page = int(urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)["page"][0])
         content = self.pages.get(page, [])
         if isinstance(content, Exception):
@@ -111,6 +113,14 @@ def test_a_failed_page_raises_with_partial_results(make_products):
     with pytest.raises(ScrapeIncomplete) as exc:
         scraper.scrape("graphic-cards")
     assert len(exc.value.partial_results) == 250
+
+
+def test_an_unknown_collection_fails_by_name_and_an_empty_known_one_does_not(capsys):
+    scraper = FakePakByte({})
+    assert scraper.scrape("graphic-cards") == []
+    with pytest.raises(ScrapeIncomplete, match="unknown category slug 'gpus'"):
+        scraper.scrape("gpus")
+    assert "graphic-cards (9)" in capsys.readouterr().out
 
 
 def test_row_carries_details_raw(load_details_fixture):

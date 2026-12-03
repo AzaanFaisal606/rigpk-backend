@@ -19,6 +19,12 @@ class PrebuiltItem(BaseModel):
     price_pkr: Optional[int]
     components: Optional[dict[str, Any]]
     scraped_at: str
+    # Held: the last scrape of its source could not re-check it.
+    stale: bool = False
+
+
+class PrebuiltDetail(PrebuiltItem):
+    is_active: bool
 
 
 class PrebuiltsResponse(BaseModel):
@@ -47,6 +53,7 @@ def _row_to_item(row: dict) -> PrebuiltItem:
         price_pkr=row.get("price_pkr"),
         components=_parse_components(row.get("components")),
         scraped_at=row.get("scraped_at", ""),
+        stale=bool(row.get("stale")),
     )
 
 
@@ -80,9 +87,10 @@ def list_prebuilts(
     )
 
 
-@router.get("/{item_id}", response_model=PrebuiltItem)
+@router.get("/{item_id}", response_model=PrebuiltDetail)
 def get_prebuilt(item_id: int, db: Database = Depends(get_database)):
+    """One prebuilt, delisted or not: links to it outlive the listing."""
     row = db.get_prebuilt(item_id)
     if row is None:
         raise HTTPException(status_code=404, detail="Prebuilt not found")
-    return _row_to_item(row)
+    return PrebuiltDetail(**_row_to_item(row).model_dump(), is_active=bool(row["is_active"]))

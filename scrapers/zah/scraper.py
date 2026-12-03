@@ -32,7 +32,7 @@ class ZahScraper(WooStoreScraper):
 
 def main():
     """Standalone smoke test — does NOT write to DB."""
-    run_listing_cli(ZahScraper, ZahScraper.CATEGORIES, lambda slug: slug, write_db=False, default_filter="gpu")
+    run_listing_cli(ZahScraper)
 
 
 if __name__ == "__main__":

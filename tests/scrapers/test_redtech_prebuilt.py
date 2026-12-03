@@ -1,10 +1,6 @@
 """
-redtech's category-page pagination has the same unbounded shape CZone had
-(C4): a `while True` with no page cap and no cap on consecutive fetch
-failures. These tests pin all the ways that loop must be able to stop:
-a page yielding zero products, an absolute page cap, a site that keeps
-serving the same already-seen products forever, a 404 marking the end of
-pagination, and repeated genuine fetch failures.
+The listing walk and product loop all three prebuilt scrapers share
+(BasePrebuiltScraper): every way it must stop, and what makes it incomplete.
 """
 import urllib.error
 
@@ -12,6 +8,7 @@ import pytest
 
 from scrapers.exceptions import ScrapeIncomplete
 from scrapers.prebuilts.redtech.scraper import RedTechScraper
+from scrapers.prebuilts.techmatched.scraper import TechMatchedScraper
 
 
 def _links_page(*slugs: str, next_page: bool = True) -> str:
@@ -31,15 +28,12 @@ def _product_html(name: str, price: int, cpu: str = "Ryzen 5 5600") -> str:
 </html>'''
 
 
-def test_404_on_page_ends_pagination_keeps_earlier_products(monkeypatch):
+def test_404_on_page_ends_pagination_keeps_earlier_products():
     """
     A 404 on the page after the last one is redtech's normal end-of-pagination
     signal, not a failure — the products already collected from earlier pages
     must still come back, not be discarded.
     """
-    import scrapers.prebuilts.redtech.scraper as mod
-
-    monkeypatch.setattr(mod.time, "sleep", lambda *_a, **_k: None)
     s = RedTechScraper()
 
     listing_page1 = _links_page("rig-1", "rig-2")
@@ -62,46 +56,88 @@ def test_404_on_page_ends_pagination_keeps_earlier_products(monkeypatch):
     assert len(results) == 2
 
 
-def test_repeated_genuine_failures_return_collected_products(monkeypatch, capsys):
-    """
-    Real, repeated fetch errors (not 404s) still bound the loop, but must not
-    discard the partial harvest — the run is signalled incomplete (so a caller
-    like run_prebuilts.py must not sweep), but the products collected before
-    the fault ride along on the exception so they can still be upserted.
-    """
-    import scrapers.prebuilts.redtech.scraper as mod
-
-    monkeypatch.setattr(mod.time, "sleep", lambda *_a, **_k: None)
+def test_a_failed_listing_page_is_incomplete_and_keeps_the_earlier_products():
+    """A page we couldn't read is not the end of the listing."""
     s = RedTechScraper()
-
-    listing_page1 = _links_page("rig-1")
-    calls = {"listing": 0}
 
     def _fake_fetch(url):
         if "/product/" in url:
-            slug = url.rstrip("/").rsplit("/", 1)[-1]
-            return _product_html(f"RedTech {slug} Gaming PC", 99000)
-        calls["listing"] += 1
-        if calls["listing"] == 1:
-            return listing_page1
-        raise OSError("connection reset")
+            return _product_html("RedTech rig-1 Gaming PC", 99000)
+        if "page/2" in url:
+            raise OSError("connection reset")
+        return _links_page("rig-1")
+
+    s.fetch = _fake_fetch
+    with pytest.raises(ScrapeIncomplete, match="page/2/: connection reset") as exc:
+        s.scrape_all()
+    assert [r["name"] for r in exc.value.partial_results] == ["RedTech rig-1 Gaming PC"]
+
+
+def _404(url):
+    raise RuntimeError(f"Failed to fetch {url}: HTTP 404") from urllib.error.HTTPError(url, 404, "nf", None, None)
+
+
+def test_a_product_page_404_is_gone_and_any_other_failure_is_incomplete():
+    s = RedTechScraper()
+
+    def _fake_fetch(url):
+        if "/product/gone" in url:
+            _404(url)
+        if "/product/flaky" in url:
+            raise RuntimeError("HTTP 502")
+        if "/product/" in url:
+            return _product_html("RedTech Rig", 99000)
+        return _links_page("gone", "rig", "flaky")
 
     s.fetch = _fake_fetch
     with pytest.raises(ScrapeIncomplete) as exc:
         s.scrape_all()
-
-    assert [r["name"] for r in exc.value.partial_results] == ["RedTech rig-1 Gaming PC"]
-    assert calls["listing"] == 4  # page 1 ok, pages 2/3/4 fail (budget = 3)
-    out = capsys.readouterr().out
-    assert "WARNING" in out
-    assert "consecutive fetch failures" in out
+    assert "flaky" in str(exc.value) and "gone" not in str(exc.value)
+    assert len(exc.value.partial_results) == 1
 
 
-def test_zero_products_page_stops_cleanly(monkeypatch):
+def test_techmatched_page_1_404_is_incomplete_and_an_empty_category_is_not():
+    s = TechMatchedScraper()
+
+    def listing(renamed):
+        def _fake_fetch(url):
+            if "/product/" in url:
+                return _product_html("TM Build", 99000).replace("<td>CPU</td><td>Ryzen 5 5600</td>",
+                                                                "<td>CPU -> Ryzen 5 5600</td>")
+            if renamed and "ai-builds" in url:
+                _404(url)
+            if url.endswith("gaming-pc-prices-in-pakistan/"):
+                return '<a href="https://techmatched.pk/product/gv-1/">x</a>'
+            if "page/2" in url:
+                _404(url)
+            return "<p>No products were found</p>"
+        return _fake_fetch
+
+    s.fetch = listing(renamed=False)
+    assert len(s.scrape_all()) == 1
+    s.fetch = listing(renamed=True)
+    with pytest.raises(ScrapeIncomplete, match="product-category/ai-builds/") as exc:
+        s.scrape_all()
+    assert len(exc.value.partial_results) == 1
+
+
+def test_still_for_sale():
+    s = RedTechScraper()
+    s.fetch = lambda url: '{"availability":"https://schema.org/InStock"}'
+    assert s.still_for_sale("u") is True
+    s.fetch = lambda url: '{"availability":"https://schema.org/OutOfStock"}'
+    assert s.still_for_sale("u") is False
+    s.fetch = _404
+    assert s.still_for_sale("u") is False
+
+    def down(url):
+        raise RuntimeError("HTTP 403")
+    s.fetch = down
+    assert s.still_for_sale("u") is None
+
+
+def test_zero_products_page_stops_cleanly():
     """A page with no product links ends the run without raising."""
-    import scrapers.prebuilts.redtech.scraper as mod
-
-    monkeypatch.setattr(mod.time, "sleep", lambda *_a, **_k: None)
     s = RedTechScraper()
 
     calls = {"n": 0}
@@ -116,15 +152,12 @@ def test_zero_products_page_stops_cleanly(monkeypatch):
     assert calls["n"] == 1
 
 
-def test_identical_page_every_page_stops_without_raising(monkeypatch):
+def test_identical_page_every_page_stops_without_raising():
     """
     A site that keeps serving the same already-seen products (but still
     advertises a next page) must stop once nothing new appears, not loop
     until MAX_PAGES.
     """
-    import scrapers.prebuilts.redtech.scraper as mod
-
-    monkeypatch.setattr(mod.time, "sleep", lambda *_a, **_k: None)
     s = RedTechScraper()
     s.MAX_PAGES = 50
 
@@ -145,15 +178,12 @@ def test_identical_page_every_page_stops_without_raising(monkeypatch):
     assert calls["product"] == 2   # the 2 collected links still get their (failed) detail fetch
 
 
-def test_identical_new_content_every_page_hits_the_page_cap(monkeypatch):
+def test_identical_new_content_every_page_hits_the_page_cap():
     """
     If the site serves a *different* product on every page/offset (so `new`
     never comes back empty), the loop must still stop at MAX_PAGES rather
     than spin forever.
     """
-    import scrapers.prebuilts.redtech.scraper as mod
-
-    monkeypatch.setattr(mod.time, "sleep", lambda *_a, **_k: None)
     s = RedTechScraper()
     s.MAX_PAGES = 3
 

@@ -195,6 +195,10 @@ class BaseScraper(ABC):
     CONNECT_TIMEOUT = 45
     READ_DEADLINE = 90
 
+    # Headers of the last successful fetch() by this instance (one instance
+    # per thread), None until then.
+    last_headers = None
+
     def _pace(self, host: str) -> None:
         """
         Space requests to a host by REQUEST_DELAY, jittered. Jitter matters:
@@ -283,6 +287,7 @@ class BaseScraper(ABC):
                                     f"read of {url} exceeded READ_DEADLINE={self.READ_DEADLINE}s"
                                 )
                         body = b"".join(chunks).decode("utf-8", errors="ignore")
+                        self.last_headers = getattr(resp, "headers", None)
                     st["fail_429"] = 0
                     st["fail_403"] = 0
                     return body

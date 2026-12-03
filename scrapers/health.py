@@ -1,143 +1,196 @@
 """
-Post-scrape anomaly detection.
+Run verdicts, shared by run_all.py (parts) and run_prebuilts.py.
 
-The weekly job must react to more than a hard crash. A single retailer quietly
-returning far fewer parts than last week, or one category inside an otherwise-OK
-source dropping to zero, is exactly the kind of silent breakage we want a human
-(or the self-heal action) to look at. This module turns those into an explicit
-list of anomaly strings; the orchestrators print them and, under --strict (CI),
-exit non-zero so the job goes red and self-heal fires.
+    attempt()     run one source, describe what happened
+    gate_sweep()  before the sweep: is what this run didn't see really gone?
+    evaluate()    (failures, warnings) for the whole run
+    report()      print both, export the warnings
+
+A category that failed to scrape is never swept, so the dangerous case is one
+that looks fine but saw too little (a renamed slug, a short listing). Judging it
+by size alone can't work: real sell-outs, URL renames and wrong sweeps overlap.
+So a category that lost a lot is checked against the retailer itself. Replaying
+the live answers: wrong sweeps 49 of 50 parts still for sale, normal ones 3 of 56.
+
+A category that failed, or that the retailer still sells, is held: the parts it
+missed stay up, marked STALE, until a run sees them or SCRAPE_HOLD_DAYS pass
+(db.sweep_parts). The source's other categories sweep as usual.
 
 Two severities, because a red run starts a paid self-heal session:
-    failure  a source run failed, a source lost >50%, a category emptied or lost
-             >70%. Real breakage: the run goes red.
-    warning  a category lost 40-70%. Usually stock or the upsert filters (the new
-             blocklist took czone/hdd 39 -> 20). Printed and sent to Discord; the
-             run stays green.
+    failure  a source run failed, or its sweep was held.
+    warning  a big drop the retailer confirmed; a source that is blocked again
+             and kept its rows; held parts delisted because their hold ran out.
 
-Thresholds are deliberately sensitive and env-tunable:
-    SCRAPE_DROP_THRESHOLD      fractional source-level drop that counts as suspicious
-                               (default 0.50 = a >50% fall in active rows).
-    SCRAPE_MIN_SOURCE_BASE     ignore drops on sources smaller than this (noise floor).
-    SCRAPE_MIN_CAT_BASE        a category must have had at least this many rows before
-                               for its fall to count (ignore tiny categories).
-    SCRAPE_CAT_DROP_THRESHOLD  fractional per-category drop that warns (default 0.40).
-                               Lower than the source-level threshold on purpose: a
-                               category can bleed out while the source total still looks
-                               fine (the techmatched amputation — 653 -> 254 -> 163 —
-                               never emptied a category, it just kept shrinking).
-    SCRAPE_CAT_FAIL_THRESHOLD  fractional per-category drop that fails the run
-                               (default 0.70).
-    SCRAPE_MIN_PREBUILT_SOURCE_BASE  source-level noise floor for prebuilt sources, which
-                               run far smaller than part sources (redtech has 13 total).
-                               Deliberately lower than SCRAPE_MIN_SOURCE_BASE so a small
-                               prebuilt source isn't exempted from ever being flagged.
+Tunable by env:
+    SCRAPE_GONE_MIN     parts a category must lose before it is checked (5)
+    SCRAPE_GONE_SHARE   share of its active parts it must lose, too (0.25)
+    SCRAPE_HOLD_SHARE   share of the answers "still for sale" that holds a category (0.50)
+    SCRAPE_HOLD_DAYS    days a held part stays up unseen (6, not 7: two Friday crons
+                        can be under 7 days apart)
+    SCRAPE_PROBE_CAT    parts checked per category, at most (10)
+    SCRAPE_PROBE_SOURCE parts checked per source, at most (40)
 """
 
 import os
+from datetime import datetime, timezone
+from typing import Callable
 
-DROP_THRESHOLD = float(os.getenv("SCRAPE_DROP_THRESHOLD", "0.50"))
-MIN_SOURCE_BASELINE = int(os.getenv("SCRAPE_MIN_SOURCE_BASE", "20"))
-MIN_CAT_BASELINE = int(os.getenv("SCRAPE_MIN_CAT_BASE", "5"))
-CAT_DROP_THRESHOLD = float(os.getenv("SCRAPE_CAT_DROP_THRESHOLD", "0.40"))
-CAT_FAIL_THRESHOLD = float(os.getenv("SCRAPE_CAT_FAIL_THRESHOLD", "0.70"))
-MIN_PREBUILT_SOURCE_BASELINE = int(os.getenv("SCRAPE_MIN_PREBUILT_SOURCE_BASE", "5"))
+from db.database import routed_categories
+from scrapers.base_scraper import HostBlocked, host_blocked
 
+GONE_MIN = int(os.getenv("SCRAPE_GONE_MIN", "5"))
+GONE_SHARE = float(os.getenv("SCRAPE_GONE_SHARE", "0.25"))
+HOLD_SHARE = float(os.getenv("SCRAPE_HOLD_SHARE", "0.50"))
+HOLD_DAYS = float(os.getenv("SCRAPE_HOLD_DAYS", "6"))
+PROBE_CAT = int(os.getenv("SCRAPE_PROBE_CAT", "10"))
+PROBE_SOURCE = int(os.getenv("SCRAPE_PROBE_SOURCE", "40"))
 
-def source_anomalies(
-    source: str,
-    before: int,
-    after: int,
-    ok: bool,
-    error: str | None,
-    *,
-    drop: float = DROP_THRESHOLD,
-    floor: int = MIN_SOURCE_BASELINE,
-) -> list[str]:
-    """Anomalies for one source: an outright failed run, or a suspicious drop."""
-    if not ok:
-        return [f"{source}: run failed — {error or 'unknown error'}"]
-    if before >= floor and after < before * (1 - drop):
-        pct = (after - before) / before * 100
-        return [f"{source}: active {before} → {after} ({pct:+.0f}%) — suspicious drop"]
-    return []
+# Probe: parts -> per part True (still for sale), False (gone or sold out),
+# None (couldn't tell), in order.
+Probe = Callable[[list[dict]], list]
 
 
-def _category_drops(before_cat, after_cat, ok_sources, min_baseline):
-    """(source, category, before, after) for every trusted category that shrank."""
-    for (src, cat), before in sorted(before_cat.items()):
-        if src not in ok_sources or before < min_baseline:
-            continue
-        after = after_cat.get((src, cat), 0)
-        if after < before:
-            yield src, cat, before, after
-
-
-def _drop_line(src: str, cat: str, before: int, after: int) -> str:
-    pct = (after - before) / before * 100
-    return f"{src}/{cat}: {before} → {after} ({pct:+.0f}%) — suspicious drop"
-
-
-def category_anomalies(
-    before_cat: dict[tuple[str, str], int],
-    after_cat: dict[tuple[str, str], int],
-    ok_sources: set[str],
-    *,
-    min_baseline: int = MIN_CAT_BASELINE,
-    drop: float = CAT_FAIL_THRESHOLD,
-) -> list[str]:
+def attempt(source: str, fn: Callable[[], list[dict]]) -> dict:
     """
-    Categories that emptied OR collapsed (> `drop`), for trusted runs only.
-    These fail the run.
+    Run one source's scrape and describe the outcome. No DB access here: parts
+    sources run in worker threads, and sqlite3 connections can't be shared
+    across threads.
 
-    A stale source is already reported at source level, and its categories keep
-    their old counts since it was never swept — skip them here or every failed
-    run would double-report at the category level too.
-
-    An emptied category on an `ok` run is the signature of the sweep hole: a
-    per-category crash swallowed by a wrapper, then the whole category swept.
+    `held` is the categories whose unseen parts the sweep must keep: none after
+    a clean run, the failed ones after a partial one, None (all of them) when
+    nothing came back or the failure names no category.
     """
-    out = []
-    for src, cat, before, after in _category_drops(before_cat, after_cat, ok_sources, min_baseline):
-        if after == 0:
-            out.append(f"{src}/{cat}: {before} → 0 — category empty this run")
-        elif after < before * (1 - drop):
-            out.append(_drop_line(src, cat, before, after))
-    return out
+    started = datetime.now(timezone.utc).isoformat()
+    results: list[dict] = []
+    error: str | None = None
+    blocked = False
+    held: set[str] | None = set()
+    try:
+        results = fn()
+        print(f"\n  => {len(results)} products from {source}")
+    except Exception as e:
+        # A ScrapeIncomplete carries what it saw: fresh prices are worth keeping.
+        results = getattr(e, "partial_results", None) or []
+        error = f"{type(e).__name__}: {e}"
+        blocked = isinstance(e, HostBlocked)
+        held = getattr(e, "failed_categories", None)
+        print(f"  INCOMPLETE: {error} — keeping {len(results)} product(s) collected before the fault")
+
+    # This source's own host, not a diff of every blocked host: sources run in
+    # parallel, and another one tripping in the same window isn't our block.
+    if blocked or host_blocked(source) or host_blocked(f"www.{source}"):
+        blocked = True
+        if error is None:           # blocked, and no category says where
+            held = None
+        error = f"blocked: {error or 'host blocked mid-run'}"
+        print(f"  BLOCKED: {source} stopped responding")
+    if not results and error is None:
+        error = "returned 0 products"
+        print(f"  WARNING: 0 products from {source} — scraper may have failed silently")
+
+    # On a host that cut us off, "delisted" and "never reached" look the same.
+    held = routed_categories(held) if results and held is not None else None
+    if error:
+        what = "everything" if held is None else ", ".join(sorted(held))
+        print(f"  SKIP sweep for {source} ({what}) — keeping existing rows (marked stale)")
+    return {"source": source, "started": started, "products": len(results), "ok": error is None,
+            "error": error, "blocked": blocked, "held": held, "results": results}
 
 
-def category_warnings(
-    before_cat: dict[tuple[str, str], int],
-    after_cat: dict[tuple[str, str], int],
-    ok_sources: set[str],
-    *,
-    min_baseline: int = MIN_CAT_BASELINE,
-    warn: float = CAT_DROP_THRESHOLD,
-    fail: float = CAT_FAIL_THRESHOLD,
-) -> list[str]:
+def sweep_hold(source: str, before: dict[str, int], unseen: list[dict],
+               probe: Probe) -> tuple[dict[str, str], list[str]]:
     """
-    Categories that shrank sharply but not past the failure line. A slow bleed
-    (techmatched went 653 -> 254 -> 163 without ever touching zero) shows up
-    here week after week, in Discord, without paying for a self-heal session.
+    ({category to hold: why}, warnings for confirmed drops).
+
+    `before` is active parts per category before the run, `unseen` what the
+    sweep would delist (db.unseen_parts). No suspect category, no network.
     """
-    return [
-        _drop_line(src, cat, before, after)
-        for src, cat, before, after in _category_drops(before_cat, after_cat, ok_sources, min_baseline)
-        if after > 0 and before * (1 - fail) <= after < before * (1 - warn)
-    ]
+    gone: dict[str, list[dict]] = {}
+    for p in unseen:
+        if not p["rejected"]:
+            gone.setdefault(p["category"], []).append(p)
+    suspects = {c: ps for c, ps in sorted(gone.items())
+                if len(ps) >= GONE_MIN and len(ps) >= GONE_SHARE * before.get(c, 0)}
+    if not suspects:
+        return {}, []
+
+    per_cat = max(1, min(PROBE_CAT, PROBE_SOURCE // len(suspects)))
+    samples = {}
+    for cat, ps in suspects.items():
+        n = min(per_cat, len(ps))
+        samples[cat] = [ps[i * len(ps) // n] for i in range(n)]      # spread evenly
+    flat = [p for ps in samples.values() for p in ps]
+    try:
+        answer = {p["id"]: a for p, a in zip(flat, probe(flat))}
+    except Exception as e:
+        print(f"  sweep check for {source} failed: {type(e).__name__}: {e}")
+        answer = {}
+
+    held: dict[str, str] = {}
+    confirmed: list[str] = []
+    for cat, ps in suspects.items():
+        got = [a for p in samples[cat] if (a := answer.get(p["id"])) is not None]
+        lost = f"{len(ps)} of {before.get(cat, len(ps))} missing"
+        if len(got) * 2 < len(samples[cat]):
+            held[cat] = f"{lost}, only {len(got)}/{len(samples[cat])} checks answered"
+        elif sum(got) >= HOLD_SHARE * len(got):
+            held[cat] = f"{lost}, {sum(got)}/{len(got)} checked still for sale"
+        else:
+            confirmed.append(f"{source}/{cat}: {lost}, {len(got) - sum(got)}/{len(got)} checked are gone")
+    return held, confirmed
 
 
-def evaluate_parts(runs, before_src, after_src, before_cat, after_cat) -> tuple[list[str], list[str]]:
-    """Full parts-run verdict: (failures, warnings). Only failures turn --strict red."""
-    failures: list[str] = []
-    ok_sources = {r["source"] for r in runs if r["ok"]}
+def gate_sweep(run: dict, before: dict[str, int], unseen: list[dict], probe: Probe) -> None:
+    """
+    Check the categories this run did read, and hold the ones sweep_hold() names.
+    A category that failed to scrape is held already: nothing to ask about it.
+    """
+    if run["held"] is None:
+        return
+    unseen = [p for p in unseen if p["category"] not in run["held"]]
+    held, run["confirmed"] = sweep_hold(run["source"], before, unseen, probe)
+    if held:
+        why = "sweep held: " + "; ".join(f"{cat}: {w}" for cat, w in held.items())
+        run["ok"], run["sweep_held"] = False, True
+        run["held"] = routed_categories(run["held"] | set(held))
+        run["error"] = f"{run['error']}; {why}" if run["error"] else why
+        print(f"DB: {run['source']} — {why}")
+
+
+def evaluate(runs: list[dict]) -> tuple[list[str], list[str]]:
+    """(failures, warnings). Only failures turn --strict red."""
+    failures, warnings = [], []
     for r in runs:
-        failures += source_anomalies(
-            r["source"],
-            before_src.get(r["source"], 0),
-            after_src.get(r["source"], 0),
-            r["ok"],
-            r.get("error"),
-        )
-    failures += category_anomalies(before_cat, after_cat, ok_sources)
-    return failures, category_warnings(before_cat, after_cat, ok_sources)
+        # known_block (db.known_block): None unless it was blocked lately, too.
+        kept = r.get("known_block")
+        if not r["ok"] and (kept is None or r.get("sweep_held")):
+            failures.append(f"{r['source']}: run failed — {r['error'] or 'unknown error'}")
+        elif not r["ok"]:
+            warnings.append(f"{r['source']}: blocked again, rows kept from {kept or 'an unknown date'}")
+        warnings += r.get("confirmed", [])
+        # A warning: code can't fix a block, and red starts a paid heal session.
+        if r.get("expired"):
+            warnings.append(f"{r['source']}: hold expired, {r['expired']} parts delisted")
+    return failures, warnings
+
+
+def report(failures: list[str], warnings: list[str]) -> None:
+    """Self-heal parses the ANOMALIES block: every failing exit must print it."""
+    if failures:
+        print(f"\n{'='*60}")
+        print(f"ANOMALIES DETECTED ({len(failures)}) — scrape needs a look:")
+        print("="*60)
+        for a in failures:
+            print(f"  ✗ {a}")
+    else:
+        print("\nHealth check: no anomalies.")
+    if not warnings:
+        return
+    print(f"\nWARNINGS ({len(warnings)}) — worth a look, not a failure:")
+    for w in warnings:
+        print(f"  ! {w}")
+    # For the notify job (scrape.yml: steps.scrape.outputs.warnings). A no-op
+    # outside Actions.
+    if out := os.getenv("GITHUB_OUTPUT"):
+        with open(out, "a") as f:
+            f.write("warnings<<__RIGPK_WARNINGS__\n" + "\n".join(warnings) + "\n__RIGPK_WARNINGS__\n")
