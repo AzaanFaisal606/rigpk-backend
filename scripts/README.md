@@ -54,6 +54,10 @@ change lands, not on a schedule.
   verifies zero divergence by read-back
 - `2026_08_14_respec_backfill.py` — re-runs `extract_specs` over every part and rewrites
   `parts.specs`; only issues an `UPDATE` where the recomputed dict actually differs
+- `2026_12_02_accounts_columns.py` — creates any missing accounts table, then adds
+  `user.statusLine`, `user.avatar` and `saved_builds.check_count`. Dry run without `--apply`:
+  `python -m scripts.migrations.2026_12_02_accounts_columns [--apply] [--yes-production]`. Run it
+  before deploying the account routes that read those columns
 - `backfill_models_and_trends.py` — re-extracts GPU/CPU `model` specs, then rebuilds
   `price_trends` from all historical `price_log` rows (rebuild is itself idempotent: `DELETE` +
   full recompute)

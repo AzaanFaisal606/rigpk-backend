@@ -10,6 +10,8 @@ filled from `parts` on the server; the client only sends part ids and qty.
 """
 from __future__ import annotations
 
+import threading
+import time
 from datetime import datetime, timezone
 from typing import Annotated, Literal, Optional
 
@@ -18,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 from backend import live_check
 from backend.auth import current_user_id
-from backend.live_check import GOOD_STATUSES
+from backend.live_check import GOOD_STATUSES, SWAP_ATTEMPTS
 from backend.deps import get_database
 from db.database import Database
 
@@ -27,6 +29,7 @@ router = APIRouter(prefix="/api/me")
 MAX_SAVED_BUILDS = 50
 MAX_BOOKMARKS = 200
 NAME_MAX = 80
+RUN_CACHE_S = 600
 
 SlotKey = Literal["cpu", "gpu", "ram", "motherboard", "psu", "case", "ssd", "cooling"]
 SLOT_ORDER = ("cpu", "gpu", "ram", "motherboard", "psu", "case", "ssd", "cooling")
@@ -45,10 +48,13 @@ class SlotIn(BaseModel):
     qty: Annotated[StrictInt, Field(ge=1, le=4)] = 1
 
 
-class BuildIn(BaseModel):
+class NameIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: Annotated[str, Field(min_length=1, max_length=NAME_MAX)]
+
+
+class BuildIn(NameIn):
     slots: dict[SlotKey, SlotIn]
 
 
@@ -119,52 +125,96 @@ def _parse_ts(value) -> Optional[datetime]:
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
-def _current(item: dict, part: Optional[dict]) -> Optional[dict]:
+# source -> (its newest ok run's start or None, cached at). Runs are weekly, so
+# every request but one in ten minutes costs no extra row reads.
+_run_cache: dict[str, tuple[Optional[str], float]] = {}
+_run_lock = threading.Lock()
+_monotonic = time.monotonic
+
+
+def _reset_run_cache() -> None:
+    with _run_lock:
+        _run_cache.clear()
+
+
+def _last_ok_runs(db: Database, sources: set[str]) -> dict[str, Optional[str]]:
+    now = _monotonic()
+    with _run_lock:
+        out = {s: hit[0] for s in sources
+               if (hit := _run_cache.get(s)) is not None and now - hit[1] < RUN_CACHE_S}
+    missing = sorted(sources - out.keys())
+    if missing:
+        found = db.last_ok_runs(missing)
+        with _run_lock:
+            for s in missing:
+                out[s] = found.get(s)
+                _run_cache[s] = (out[s], now)
+    return out
+
+
+def _site(part: Optional[dict], last_ok_run: Optional[str]) -> Optional[dict]:
+    """
+    What the website says, dated by the newer of the row's own time
+    (delisted_at if inactive, else last_seen_at) and its source's last ok
+    scrape. An ok run confirms every part of its source: it saw it, or it left
+    it delisted (seeing it would have reactivated it). last_seen_at alone isn't
+    enough for active parts either: a midweek run stamps the weekly date.
+    """
+    if part is None:
+        return None
+    as_of = part["last_seen_at"] if part["is_active"] else part["delisted_at"]
+    own_at, run_at = _parse_ts(as_of), _parse_ts(last_ok_run)
+    if run_at is not None and (own_at is None or run_at > own_at):
+        as_of = last_ok_run
+    return {"price_pkr": part["latest_price"], "is_active": part["is_active"], "as_of": as_of}
+
+
+def _current(item: dict, site: Optional[dict]) -> Optional[dict]:
     """
     The price to show: the newer of the user's live check and the site's last
-    scrape (site time = delisted_at if inactive, else last_seen_at). An
-    out-of-stock part keeps its last known price. A "couldn't check" result
-    counts as its last good result, dated last_good_at (or not at all).
+    scrape (`_site`). An out-of-stock part keeps its last known price. A
+    "couldn't check" result counts as its last good result, dated last_good_at
+    (or not at all).
     """
     check = item.get("check") if isinstance(item.get("check"), dict) else None
     if check is not None and check.get("status") not in _INFORMATIVE_CHECK:
         good_at = check.get("last_good_at")
         check = {**check, "checked_at": good_at} if good_at else None
     check_at = _parse_ts(check.get("checked_at")) if check else None
+    site_at = _parse_ts(site["as_of"]) if site else None
+    site_price = site["price_pkr"] if site else None
+    check_price = check.get("price_pkr") if check else None
 
-    site = None
-    site_at = None
-    if part is not None:
-        as_of = part["last_seen_at"] if part["is_active"] else part["delisted_at"]
-        site = {
-            "price_pkr": part["latest_price"],
-            "in_stock": bool(part["is_active"]),
-            "as_of": as_of,
-            "from": "site",
-        }
-        site_at = _parse_ts(as_of)
-
-    use_check = check is not None and check_at is not None and (site_at is None or check_at >= site_at)
-    if use_check:
+    if check is not None and check_at is not None and (site_at is None or check_at >= site_at):
+        prices = (check_price, site_price, item.get("price_at_save"))
         in_stock = bool(check.get("in_stock"))      # not_found carries in_stock None
-        price = check.get("price_pkr")
-        if price is None:
-            price = part["latest_price"] if part else None
-        if price is None:
-            price = item.get("price_at_save")
-        return {"price_pkr": price, "in_stock": in_stock, "as_of": check.get("checked_at"), "from": "check"}
-
-    if site is None:
+        as_of, source = check.get("checked_at"), "check"
+    elif site is not None:
+        prices = (site_price, check_price, item.get("price_at_save"))
+        in_stock = site["is_active"] and site_price is not None
+        as_of, source = site["as_of"], "site"
+    else:
         return None
-    if site["price_pkr"] is None:
-        site["price_pkr"] = (check or {}).get("price_pkr") or item.get("price_at_save")
-    return site
+    price = next((p for p in prices if p is not None), None)
+    return {"price_pkr": price, "in_stock": in_stock, "as_of": as_of, "from": source}
 
 
-def _with_current(db: Database, build: dict) -> dict:
-    parts = db.get_parts_for_items([it["part_id"] for it in build["items"]])
-    build["items"] = [{**it, "current": _current(it, parts.get(it["part_id"]))} for it in build["items"]]
-    return build
+def _with_current(db: Database, builds: list[dict]) -> list[dict]:
+    """Add `current` and `site` to every item, with one parts read for all the builds."""
+    parts = db.get_parts_for_items([it["part_id"] for b in builds for it in b["items"]])
+    runs = _last_ok_runs(db, {p["source"] for p in parts.values()})
+    for b in builds:
+        items = []
+        for it in b["items"]:
+            part = parts.get(it["part_id"])
+            site = _site(part, runs.get(part["source"]) if part else None)
+            items.append({**it, "current": _current(it, site), "site": site})
+        b["items"] = items
+    return builds
+
+
+def _detail(db: Database, build: dict) -> dict:
+    return _with_current(db, [build])[0]
 
 
 def _own_build(db: Database, user_id: str, build_id: int) -> dict:
@@ -178,7 +228,7 @@ def _own_build(db: Database, user_id: str, build_id: int) -> dict:
 
 @router.get("/builds")
 def list_builds(user_id: UserId, db: Db):
-    return {"builds": db.list_saved_builds(user_id)}
+    return {"builds": _with_current(db, db.list_saved_builds(user_id))}
 
 
 def _schedule_webx_ids(tasks: BackgroundTasks, db: Database, user_id: str, build: dict) -> None:
@@ -197,27 +247,57 @@ def create_build(body: BuildIn, user_id: UserId, db: Db, tasks: BackgroundTasks)
     build_id = db.create_saved_build(user_id, name, items)
     build = _own_build(db, user_id, build_id)
     _schedule_webx_ids(tasks, db, user_id, build)
-    return _with_current(db, build)
+    return _detail(db, build)
 
 
 @router.get("/builds/{build_id}")
 def get_build(build_id: int, user_id: UserId, db: Db):
-    return _with_current(db, _own_build(db, user_id, build_id))
+    return _detail(db, _own_build(db, user_id, build_id))
 
 
 @router.put("/builds/{build_id}")
 def update_build(build_id: int, body: BuildIn, user_id: UserId, db: Db, tasks: BackgroundTasks):
     name = _clean_name(body.name)
-    old = _own_build(db, user_id, build_id)
-    old_by_slot = {it.get("slot"): it.get("part_id") for it in old["items"]}
-    new_slots = {s: v for s, v in body.slots.items() if old_by_slot.get(s) != v.id}
-    parts = _load_parts(db, new_slots)
-    items = _merge_items(old["items"], body.slots, parts)
-    if not db.update_saved_build(user_id, build_id, name, items):
+    # Compare-and-swap: a check or webx id written since the read is merged in, not wiped.
+    for _ in range(SWAP_ATTEMPTS):
+        read = db.read_build_for_swap(user_id, build_id)
+        if read is None:
+            raise HTTPException(status_code=404, detail="Build not found")
+        old, raw = read
+        old_by_slot = {it.get("slot"): it.get("part_id") for it in old["items"]}
+        new_slots = {s: v for s, v in body.slots.items() if old_by_slot.get(s) != v.id}
+        parts = _load_parts(db, new_slots)
+        items = _merge_items(old["items"], body.slots, parts)
+        build = db.update_saved_build(user_id, build_id, name, items, expected=raw)
+        if build is not None:
+            _schedule_webx_ids(tasks, db, user_id, build)
+            return _detail(db, build)
+    raise HTTPException(status_code=503, detail="The build kept changing, please retry")
+
+
+@router.patch("/builds/{build_id}")
+def rename_build(build_id: int, body: NameIn, user_id: UserId, db: Db):
+    build = db.rename_saved_build(user_id, build_id, _clean_name(body.name))
+    if build is None:
         raise HTTPException(status_code=404, detail="Build not found")
+    return _detail(db, build)
+
+
+@router.get("/builds/{build_id}/parts")
+def get_builder_parts(build_id: int, user_id: UserId, db: Db):
+    """
+    The build as the builder loads it: full parts at website price and stock
+    (never live-check data), delisted ones included and flagged. A slot whose
+    part row is gone is left out.
+    """
     build = _own_build(db, user_id, build_id)
-    _schedule_webx_ids(tasks, db, user_id, build)
-    return _with_current(db, build)
+    parts = db.get_builder_parts([it["part_id"] for it in build["items"]])
+    return {
+        "id": build["id"],
+        "name": build["name"],
+        "slots": {it["slot"]: {"part": parts[it["part_id"]], "qty": it["qty"]}
+                  for it in build["items"] if it["part_id"] in parts},
+    }
 
 
 @router.post("/builds/{build_id}/check")
@@ -228,7 +308,7 @@ def check_build(build_id: int, user_id: UserId, db: Db):
     like GET does. 429 + Retry-After within 2 min of the last check or past 30
     checks a day. Plain `def`: runs in the threadpool, blocks up to ~10 s.
     """
-    return _with_current(db, live_check.run_build_check(db, user_id, build_id))
+    return _detail(db, live_check.run_build_check(db, user_id, build_id))
 
 
 @router.delete("/builds/{build_id}")

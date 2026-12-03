@@ -2,8 +2,10 @@
 Live availability check for a saved build (POST /api/me/builds/{id}/check).
 
 run_build_check() asks each part's retailer through `scrapers.live` and writes
-each result into that build's items (`check`) plus `last_checked_at`. One row
-read, one row write. It never writes `parts` or `price_log`.
+each result into that build's items (`check`) plus `last_checked_at` and
+`check_count`. It never writes `parts` or `price_log`. The write merges into the
+items as they are by then, compare-and-swap, so a save or rename made while the
+retailers were being asked is kept.
 
 Limits and cache (numbers from the accounts spec):
 - one check per build per COOLDOWN_S, from the row's `last_checked_at`, so it
@@ -52,6 +54,7 @@ DAY_S = 24 * 3600
 CACHE_TTL_S = 300
 CACHE_MAX = 5000
 CHECK_DEADLINE = 10.0
+SWAP_ATTEMPTS = 5
 
 GOOD_STATUSES = ("ok", "not_found")
 WEBX_SOURCES = ("czone.com.pk", "junaidtech.pk")
@@ -176,10 +179,34 @@ def _remember(results: dict[tuple[str, str], dict], t: float) -> None:
                 _cache[k] = (r, t)
 
 
+def _store_results(db: Database, user_id: str, build_id: int,
+                   found: dict[tuple[str, str], dict], checked_at: str) -> dict:
+    """
+    Merge results into the build's current items (matched by source + url; an
+    item that was swapped in meanwhile has no result and stays as it is).
+    Returns the row as stored. 404 if the build is gone.
+    """
+    for _ in range(SWAP_ATTEMPTS):
+        read = db.read_build_for_swap(user_id, build_id)
+        if read is None:
+            raise HTTPException(status_code=404, detail="Build not found")
+        build, raw = read
+        if build["last_checked_at"] == checked_at:
+            return build        # our own write, replayed after its reply was lost: count it once
+        items = []
+        for it in build["items"]:
+            res = found.get(_key(it))
+            items.append({**it, "check": merge_check(it.get("check"), res)} if res else it)
+        stored = db.set_build_checks(user_id, build_id, items, checked_at, expected=raw)
+        if stored is not None:
+            return stored
+    raise HTTPException(status_code=503, detail="The build kept changing, please retry")
+
+
 def run_build_check(db: Database, user_id: str, build_id: int) -> dict:
     """
     Live-check one of the user's saved builds and store the results in it.
-    Returns the updated build (raw items, as get_saved_build does).
+    Returns the build as it ends up stored (raw items, as get_saved_build does).
     404 if the build isn't the user's; 429 (with Retry-After) on a limit.
     Blocks up to CHECK_DEADLINE (+grace): call from a worker thread.
     """
@@ -212,15 +239,7 @@ def run_build_check(db: Database, user_id: str, build_id: int) -> dict:
             _remember(fresh, t)
             found.update(fresh)
 
-        new_items = []
-        for it in items:
-            res = found.get(_key(it))
-            new_items.append({**it, "check": merge_check(it.get("check"), res)} if res else it)
-
-        checked_at = _iso(now)
-        if not db.set_build_checks(user_id, build_id, new_items, checked_at):
-            raise HTTPException(status_code=404, detail="Build not found")
-        return {**build, "items": new_items, "last_checked_at": checked_at}
+        return _store_results(db, user_id, build_id, found, _iso(now))
     finally:
         with _lock:
             _inflight.discard((user_id, build_id))

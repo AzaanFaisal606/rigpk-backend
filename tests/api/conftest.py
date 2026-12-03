@@ -196,6 +196,10 @@ def _no_live_retailer_calls(monkeypatch):
 
     monkeypatch.setattr(live_check, "check_parts", _no_check)
     monkeypatch.setattr(live_check, "resolve_webx_id", lambda source, url, deadline=10.0: None)
+    import backend.routers.me as me
+
     live_check._reset_state()
+    me._reset_run_cache()
     yield
     live_check._reset_state()
+    me._reset_run_cache()

@@ -47,6 +47,7 @@ app.add_middleware(
     allow_origins=_origins,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["Retry-After"],   # lib/me-api.ts reads it off a 429
 )
 app.add_middleware(GZipMiddleware, minimum_size=1000)
 

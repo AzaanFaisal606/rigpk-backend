@@ -40,7 +40,7 @@ import json
 from scrapers import details as _details
 from scrapers.spec_extractor import extract_specs
 from db.tokenize import MAX_SEARCH_TOKENS, normalize_name, search_tokens  # noqa: F401
-from db.accounts import AccountsMixin
+from db.accounts import AccountsMixin, add_missing_account_columns
 
 # Load repo-root .env (local dev) so TURSO_*/DB_PATH are available. override=False
 # so real environment vars (CI GitHub secrets, Render env) always win over .env.
@@ -855,6 +855,7 @@ class Database(AccountsMixin):
             """
         )
         self._migrate_quarantine_dedup()
+        add_missing_account_columns(self._conn)
 
         # Populates sqlite_stat1 so the planner picks the composite index
         # instead of guessing. Cheap on this data size; skip when the stats
@@ -1497,6 +1498,29 @@ class Database(AccountsMixin):
             }
             for r in latest
         }
+
+    def last_ok_runs(self, sources: list[str]) -> dict[str, str]:
+        """
+        started_at of each source's newest ok parts run; sources without one
+        are absent. An ok run saw or swept every part of its source, and its
+        start is the earliest moment it can have looked at the retailer.
+        One index seek per source, plus any failed runs since.
+        """
+        sources = list(dict.fromkeys(sources))
+        if not sources:
+            return {}
+        names = " UNION ALL ".join(["SELECT ? AS source"] * len(sources))
+        rows = self._conn.execute(
+            f"""
+            SELECT n.source,
+                   (SELECT r.started_at FROM scrape_runs r
+                    WHERE r.source = n.source AND r.kind = 'parts' AND r.ok = 1
+                    ORDER BY r.finished_at DESC LIMIT 1)
+            FROM ({names}) n
+            """,
+            sources,
+        ).fetchall()
+        return {r[0]: r[1] for r in rows if r[1]}
 
     def create_shared_build(self, build: dict) -> str:
         """
