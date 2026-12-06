@@ -8,7 +8,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from abc import ABC, abstractmethod
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from scrapers.exceptions import ScrapeIncomplete
 
@@ -130,22 +130,44 @@ def scraped_at_now() -> str:
     UTC ISO-8601 timestamp for a product's `scraped_at`.
 
     If the env var SCRAPE_AS_OF_DATE (YYYY-MM-DD) is set, its date replaces the
-    date part while the current time-of-day is kept. The heal rerun sets it to
-    the most recent scrape date so a fix merged on a later calendar day still
-    lands in the weekly scrape's trend bucket (buckets are the UTC date prefix of
-    scraped_at) instead of creating a stray one-source bucket. A malformed value
-    is ignored so a bad env can never corrupt the timestamp.
+    date part while the current time-of-day is kept. run_all.pin_trend_bucket
+    sets it to the most recent scrape date so a midweek run (heal rerun, local
+    zah refresh) lands in the weekly scrape's trend bucket (buckets are the UTC
+    date prefix of scraped_at) instead of creating a stray one-source bucket.
+    A malformed value is ignored so a bad env can never corrupt the timestamp.
+
+    SCRAPE_AS_OF_AFTER (the bucket's newest scraped_at, set by the same pin)
+    keeps the stamp after every row already in the bucket. Within a bucket the
+    latest row per part wins, so without it a Sunday run at 10:00 would lose to
+    a Friday cron that ran at 12:00, and the trend would keep Friday's price.
     """
     ts = datetime.now(timezone.utc)
     override = os.getenv("SCRAPE_AS_OF_DATE")
     if override:
         try:
-            datetime.strptime(override, "%Y-%m-%d")
+            day = datetime.strptime(override, "%Y-%m-%d").replace(tzinfo=timezone.utc)
         except ValueError:
             override = None
-    if override:
-        return f"{override}T{ts.strftime('%H:%M:%S.%f')}+00:00"
-    return ts.isoformat()
+    if not override:
+        return ts.isoformat()
+    stamp = datetime.combine(day.date(), ts.timetz())
+    after = _parse_utc(os.getenv("SCRAPE_AS_OF_AFTER"))
+    if after and after.date() == day.date():
+        end_of_day = day + timedelta(days=1, microseconds=-1)
+        stamp = max(stamp, min(after + timedelta(microseconds=1), end_of_day))
+    # Always with microseconds, so stamps compare correctly as text.
+    return stamp.strftime("%Y-%m-%dT%H:%M:%S.%f+00:00")
+
+
+def _parse_utc(value: str | None) -> datetime | None:
+    """An ISO-8601 timestamp as an aware UTC datetime, or None if absent or malformed."""
+    if not value:
+        return None
+    try:
+        dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return dt.astimezone(timezone.utc) if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
 class BaseScraper(ABC):

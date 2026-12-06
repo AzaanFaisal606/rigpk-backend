@@ -22,6 +22,7 @@ def _force_local_sqlite(monkeypatch):
     # run_all.main() pins non-weekly runs by setting this in os.environ;
     # delenv here makes teardown remove it again so it can't leak across tests.
     monkeypatch.delenv("SCRAPE_AS_OF_DATE", raising=False)
+    monkeypatch.delenv("SCRAPE_AS_OF_AFTER", raising=False)
 
 
 @pytest.fixture(autouse=True)

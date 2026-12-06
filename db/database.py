@@ -2521,17 +2521,15 @@ class Database(AccountsMixin):
         ).fetchall()
         return {"total": total, "by_source": {r["source"]: r["n"] for r in by_source}}
 
-    def latest_scrape_date(self) -> str | None:
+    def latest_scrape_stamp(self) -> str | None:
         """
-        Most recent scrape date (YYYY-MM-DD) present in price_log — i.e. the
+        Newest scraped_at in price_log. Its date (first 10 characters) is the
         current trend bucket. Every non-weekly run_all.py run pins its rows to
-        this via SCRAPE_AS_OF_DATE (run_all.pin_trend_bucket) so a midweek run
-        joins the weekly bucket instead of splitting trends onto a new day.
+        that date, and after this stamp (run_all.pin_trend_bucket), so a midweek
+        run joins the weekly bucket instead of splitting trends onto a new day.
         None if price_log is empty.
         """
-        row = self._conn.execute(
-            "SELECT substr(MAX(scraped_at), 1, 10) FROM price_log"
-        ).fetchone()
+        row = self._conn.execute("SELECT MAX(scraped_at) FROM price_log").fetchone()
         return row[0] if row and row[0] else None
 
     def counts_by_source_category(self) -> dict[tuple[str, str], int]:

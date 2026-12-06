@@ -69,7 +69,8 @@ jobs:
           echo "Parsed kind=$KIND key=$KEY valid=$valid from '$HEAD_REF'"
 
       # A parts rerun is not --weekly, so run_all.py pins its rows to the current
-      # trend date itself: a fix merged on a later day joins that week's point.
+      # trend date itself and rebuilds: a fix merged on a later day moves that
+      # week's point.
       - name: Rerun the fixed scraper
         id: scrape
         if: steps.resolve.outputs.valid == 'yes'

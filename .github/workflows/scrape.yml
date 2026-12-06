@@ -27,7 +27,7 @@ on:
         required: false
         default: false
       weekly:
-        description: "Act as the weekly run: open a new trend date and rebuild trends (only to stand in for a failed Friday run)"
+        description: "Act as the weekly run: open a new trend date (only to stand in for a failed Friday run)"
         type: boolean
         required: false
         default: false
@@ -70,8 +70,9 @@ jobs:
       TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
       SOURCES: ${{ github.event.inputs.sources }}
       # Only the Friday schedule (or a dispatch with weekly=true) opens a new
-      # trend date and rebuilds trends. Any other run is pinned to the current
-      # trend date by run_all.py, so a midweek run can't add a stray point.
+      # trend date. Any other run is pinned to the current trend date by
+      # run_all.py, so a midweek run moves this week's point instead of adding
+      # a stray one.
       WEEKLY: ${{ (github.event_name == 'schedule' || github.event.inputs.weekly == 'true') && '--weekly' || '' }}
       # run_all.py refuses it without named sources.
       ACCEPT_DROP: ${{ github.event.inputs.accept_drop == 'true' && '--accept-drop' || '' }}

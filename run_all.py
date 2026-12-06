@@ -8,7 +8,7 @@ Usage:
     python run_all.py --notify             # desktop notification on finish
     python run_all.py --test               # run DB integrity checks after scraping
     python run_all.py --notify --test      # both
-    python run_all.py --weekly             # the Friday cron: new trend date + trend rebuild
+    python run_all.py --weekly             # the Friday cron: opens a new trend date
     python run_all.py zah --accept-drop    # sweep zah without checking what disappeared
 
 Available scrapers: czone, zah, amd, rbt, junaid, tech, pakbyte, redtech, techmatched
@@ -236,18 +236,23 @@ def pin_trend_bucket(db, weekly: bool) -> str | None:
     Pin a non-weekly run's rows to the current trend date.
 
     A trend point is the UTC date of scraped_at, so a midweek run (manual
-    dispatch, heal rerun, local fix) would otherwise open a stray date that the
-    next weekly rebuild turns into its own point. Pinned, its prices still go
-    live at once and fold into the current weekly point instead. Only --weekly
-    opens a new date. An explicit SCRAPE_AS_OF_DATE wins; an empty DB pins
-    nothing. Returns the date in effect, or None.
+    dispatch, heal rerun, local zah refresh) would otherwise open a stray date
+    that the next weekly rebuild turns into its own point. Pinned, its rows
+    join the current weekly point, and the run's trend rebuild moves that point.
+    They are also stamped after the bucket's newest row (SCRAPE_AS_OF_AFTER),
+    so the fresher price wins the bucket even when the Friday cron ran later in
+    the day than this run. Only --weekly opens a new date. An explicit
+    SCRAPE_AS_OF_DATE wins; an empty DB pins nothing. Returns the date in
+    effect, or None.
     """
     if weekly or os.getenv("SCRAPE_AS_OF_DATE"):
         return os.getenv("SCRAPE_AS_OF_DATE") or None
-    date = db.latest_scrape_date()
-    if date:
-        os.environ["SCRAPE_AS_OF_DATE"] = date
-    return date
+    stamp = db.latest_scrape_stamp()
+    if not stamp:
+        return None
+    os.environ["SCRAPE_AS_OF_DATE"] = stamp[:10]
+    os.environ["SCRAPE_AS_OF_AFTER"] = stamp
+    return stamp[:10]
 
 
 def main():
@@ -255,7 +260,7 @@ def main():
     do_notify = "--notify" in args
     do_test   = "--test"   in args
     do_strict = "--strict" in args   # CI: exit non-zero on any anomaly → self-heal
-    weekly    = "--weekly" in args   # the Friday cron: new trend date + rebuild
+    weekly    = "--weekly" in args   # the Friday cron: opens a new trend date
     accept_drop = "--accept-drop" in args   # release a held sweep, for the named sources
     args = [a for a in args if a not in ("--notify", "--test", "--strict", "--weekly", "--accept-drop")]
 
@@ -351,9 +356,10 @@ def main():
         if stale:
             print(f"DB: marked stale — {', '.join(stale)}")
 
-        # Trends move once a week. A non-weekly run's rows are pinned to the
-        # current date (pin_trend_bucket) and join it at the next weekly rebuild.
-        trend_rows = db.rebuild_price_trends() if weekly and all_results else None
+        # A trend date opens once a week (--weekly). Any run that wrote prices
+        # rebuilds, so a pinned run (local zah refresh, heal rerun) moves this
+        # week's point now instead of at next Friday's rebuild.
+        trend_rows = db.rebuild_price_trends() if inserted else None
         # The only moment price_log actually changes size. /api/stats reads
         # this stored number instead of counting the table on every request.
         db.refresh_price_log_count()
@@ -361,7 +367,7 @@ def main():
         print(f"\nDB: {inserted} new price rows written to {DB_PATH}")
         print(f"DB: {deactivated} parts marked inactive this run")
         if trend_rows is None:
-            print("DB: price trends not rebuilt (not a weekly run, or nothing scraped)")
+            print("DB: price trends not rebuilt (no new prices)")
         else:
             print(f"DB: {trend_rows} price-trend rows computed")
         print(f"DB: {s['total_parts']} total parts, {s['total_price_rows']} total price rows")

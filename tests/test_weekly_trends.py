@@ -1,9 +1,10 @@
 """
-Trends move once a week.
+A trend date opens once a week.
 
-Only `run_all.py --weekly` (the Friday cron) stamps rows with the real date and
-rebuilds price_trends. Any other run is pinned to the latest trend date, so a
-midweek fix can write to prod without adding a stray point to every chart.
+Only `run_all.py --weekly` (the Friday cron) stamps rows with the real date. Any
+other run is pinned to the latest trend date, so a midweek fix (or the local zah
+refresh) can write to prod without adding a stray point to every chart. Every run
+that wrote prices rebuilds price_trends, so a pinned run moves this week's point.
 """
 import os
 import sys
@@ -24,10 +25,14 @@ def _row(i: int, price: int, scraped_at: str) -> dict:
 
 @pytest.fixture
 def seeded(tmp_path, monkeypatch):
-    """A DB whose latest trend date is 2026-09-18, and a fake czone scraper."""
+    """
+    A DB whose latest trend date is 2026-09-18, and a fake czone scraper. The
+    Friday rows sit late in the day, later than the test's real clock, as when
+    the cron runs late and the local refresh follows on a later morning.
+    """
     db_path = tmp_path / "ppc.db"
     with get_db(str(db_path)) as db:
-        db.upsert_products([_row(i, 100_000, "2026-09-18T00:10:00+00:00") for i in range(4)])
+        db.upsert_products([_row(i, 100_000, "2026-09-18T23:59:00+00:00") for i in range(4)])
         db.rebuild_price_trends()
 
     def fake_run_czone():
@@ -53,7 +58,7 @@ def _log_dates(db_path) -> list[str]:
             "SELECT DISTINCT substr(scraped_at, 1, 10) FROM price_log ORDER BY 1").fetchall()]
 
 
-def test_non_weekly_run_pins_to_latest_date_and_skips_rebuild(seeded, monkeypatch):
+def test_non_weekly_run_pins_to_latest_date_and_moves_its_point(seeded, monkeypatch):
     monkeypatch.setattr(sys, "argv", ["run_all.py", "czone"])
     run_all.main()
 
@@ -62,8 +67,11 @@ def test_non_weekly_run_pins_to_latest_date_and_skips_rebuild(seeded, monkeypatc
     with get_db(str(seeded)) as db:
         center = db._conn.execute("SELECT center_price FROM price_trends").fetchone()[0]
         live = {r[0] for r in db._conn.execute("SELECT latest_price FROM parts").fetchall()}
-    assert live == {90_000}, "prices still go live"
-    assert center == 100_000, "the trend point waits for the weekly rebuild"
+        stamps = [r[0] for r in db._conn.execute(
+            "SELECT scraped_at FROM price_log WHERE price_pkr = 90000").fetchall()]
+    assert live == {90_000}, "prices go live"
+    assert all(s > "2026-09-18T23:59:00" for s in stamps), "stamped after the Friday rows"
+    assert center == 90_000, "the fresher price wins the bucket and the point moves now"
 
 
 def test_weekly_run_opens_a_new_date_and_rebuilds(seeded, monkeypatch):
