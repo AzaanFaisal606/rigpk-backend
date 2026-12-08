@@ -104,6 +104,7 @@ def build_embed(parts_status: str, prebuilts_status: str, warnings: list[str] | 
         prebuilt_health = db.source_health(kind="prebuilt")
         stats = db.stats()
         pre_stats = db.prebuilt_stats()
+        accounts = db.count_users()
 
     # A "failure" means the orchestrator exited non-zero (anomaly / crash); a
     # "cancelled" means the job hit its timeout or hung. A stale source means its
@@ -126,6 +127,7 @@ def build_embed(parts_status: str, prebuilts_status: str, warnings: list[str] | 
         f"**Active parts:** {stats['total_parts']:,}"
         f"  ·  **Prebuilts:** {pre_stats['total']:,}"
         f"  ·  **Price rows:** {stats['total_price_rows']:,}\n"
+        f"**Registered accounts:** {accounts:,}\n"
         f"parts step: `{parts_status}`  ·  prebuilts step: `{prebuilts_status}`"
     )
 

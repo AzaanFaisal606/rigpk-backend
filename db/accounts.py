@@ -138,6 +138,11 @@ class AccountsMixin:
             )
             return cur.rowcount > 0
 
+    def count_users(self) -> int:
+        """Accounts that exist now: deleting an account removes its row. Reads every
+        `user` row, so it's for the weekly report, never a public route."""
+        return self._conn.execute('SELECT COUNT(*) FROM "user"').fetchone()[0]
+
     def count_saved_builds(self, user_id: str) -> int:
         return self._conn.execute(
             "SELECT COUNT(*) FROM saved_builds WHERE user_id = ?", (user_id,)
