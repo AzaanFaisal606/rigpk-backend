@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS parts (
     last_seen_at  TEXT    DEFAULT NULL,       -- ISO 8601 UTC of the last scrape that saw this part
     delisted_at   TEXT    DEFAULT NULL,      -- ISO 8601 UTC when the sweep marked it inactive
     held_since    TEXT    DEFAULT NULL,      -- ISO 8601 UTC start of the run that first kept it unseen (STALE chip + hold limit)
+    thumb_sm_url  TEXT    DEFAULT NULL,      -- ~180px variant of thumbnail_url for list views (NULL = use thumbnail_url)
     created_at    TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
     updated_at    TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
     UNIQUE (source, source_id)
@@ -108,6 +109,7 @@ CREATE TABLE IF NOT EXISTS prebuilts (
     last_seen_at  TEXT    DEFAULT NULL,       -- ISO 8601 UTC of the last scrape that saw this prebuilt
     delisted_at   TEXT    DEFAULT NULL,      -- ISO 8601 UTC when the sweep marked it inactive
     held_since    TEXT    DEFAULT NULL,      -- as in parts
+    thumb_sm_url  TEXT    DEFAULT NULL,      -- as in parts
     created_at    TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
     updated_at    TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
     UNIQUE (source, source_id)

@@ -16,6 +16,8 @@ class PrebuiltItem(BaseModel):
     source: str
     url: str
     thumbnail_url: Optional[str]
+    # ~180px variant for cards; null means use thumbnail_url.
+    thumb_sm_url: Optional[str] = None
     price_pkr: Optional[int]
     components: Optional[dict[str, Any]]
     scraped_at: str
@@ -50,6 +52,7 @@ def _row_to_item(row: dict) -> PrebuiltItem:
         source=row["source"],
         url=row["url"],
         thumbnail_url=row.get("thumbnail_url"),
+        thumb_sm_url=row.get("thumb_sm_url"),
         price_pkr=row.get("price_pkr"),
         components=_parse_components(row.get("components")),
         scraped_at=row.get("scraped_at", ""),

@@ -22,6 +22,8 @@ class PartItem(BaseModel):
     category: str
     url: str
     thumbnail_url: Optional[str]
+    # ~180px variant for list views; null means use thumbnail_url.
+    thumb_sm_url: Optional[str] = None
     price_pkr: Optional[int]
     last_seen_at: Optional[str] = None
     specs: Optional[dict[str, Any]] = None

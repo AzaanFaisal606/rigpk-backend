@@ -211,7 +211,8 @@ def test_builder_parts(me_client, auth_header, set_part, core):
     assert (d["id"], d["name"], set(d["slots"])) == (bid, "My build", {"gpu", "cpu"})
     assert d["slots"]["gpu"] == {"qty": 2, "part": {
         "id": GPU1, "source": "czone", "name": "Asus GeForce RTX 4060 0", "category": "gpu",
-        "url": "https://czone.com.pk/product/rtx-4060-0", "thumbnail_url": None, "price_pkr": 80000,
+        "url": "https://czone.com.pk/product/rtx-4060-0", "thumbnail_url": None, "thumb_sm_url": None,
+        "price_pkr": 80000,
         "specs": {"model": "RTX 4060", "condition": "Used"}, "condition": "Used", "is_active": True, "stale": False}}
     cpu = d["slots"]["cpu"]["part"]
     assert (cpu["is_active"], cpu["price_pkr"], cpu["specs"], cpu["condition"]) == (False, 60000, None, None)

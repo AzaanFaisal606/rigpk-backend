@@ -14,6 +14,7 @@ import html as html_module
 import re
 
 from scrapers.prebuilts.base_prebuilt_scraper import BasePrebuiltScraper, is_sold_out
+from scrapers.thumbs import small_from_html
 
 SOURCE  = "techmatched.pk"
 BASE    = "https://techmatched.pk"
@@ -125,6 +126,7 @@ class TechMatchedScraper(BasePrebuiltScraper):
             "source":        SOURCE,
             "scraped_at":    scraped_at,
             "thumbnail_url": thumb,
+            "thumb_sm_url":  small_from_html(html, thumb),
             "components":    components,
         }
 

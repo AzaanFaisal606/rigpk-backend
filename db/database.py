@@ -18,6 +18,7 @@ Each product dict must match the scraper output schema:
         "source":        str,
         "scraped_at":    str,          # ISO 8601
         "thumbnail_url": str | None,   # optional
+        "thumb_sm_url":  str | None,   # optional, ~180px variant for list views
     }
 
 Swapping to PostgreSQL later: replace sqlite3 with psycopg2, change
@@ -434,7 +435,7 @@ def _blocked_by(name: str, category: str) -> Optional[str]:
 # purpose: the entire win is in the first two orders of magnitude of round-trip
 # reduction, so crowding either limit buys seconds while risking a hard error
 # on the batch that finally exceeds it.
-_PARTS_CHUNK = 200        # 10 params/row ->  2,000 params
+_PARTS_CHUNK = 200        # 11 params/row ->  2,200 params
 _PRICE_CHUNK = 500        #  3 params/row ->  1,500 params
 _QUARANTINE_CHUNK = 200   #  7 params/row ->  1,400 params
 _DETAILS_CHUNK = 25       #  7 params/row; small because `raw` can be ~20KB, keeps a statement well under 1MB
@@ -789,6 +790,10 @@ class Database(AccountsMixin):
                 self._conn.execute(
                     f"ALTER TABLE {table} ADD COLUMN held_since TEXT DEFAULT NULL"
                 )
+            if "thumb_sm_url" not in cols:
+                self._conn.execute(
+                    f"ALTER TABLE {table} ADD COLUMN thumb_sm_url TEXT DEFAULT NULL"
+                )
         parts_cols = {
             r["name"]
             for r in self._conn.execute("PRAGMA table_info(parts)").fetchall()
@@ -1036,7 +1041,7 @@ class Database(AccountsMixin):
             staged[(p["source"], source_id)] = (
                 p["source"], source_id, p["name"], p["category"], p["url"],
                 p.get("thumbnail_url"), specs_json, normalize_name(p["name"]),
-                p["scraped_at"], price,
+                p["scraped_at"], price, p.get("thumb_sm_url"),
             )
             if p.get("details_raw"):
                 staged_details[(p["source"], source_id)] = p["details_raw"]
@@ -1078,12 +1083,13 @@ class Database(AccountsMixin):
             returned = cur.execute(
                 f"""
                 INSERT INTO parts (source, source_id, name, category, url, thumbnail_url, specs,
-                                   name_norm, last_seen_at, latest_price)
-                VALUES {_values_clause(len(chunk), 10)}
+                                   name_norm, last_seen_at, latest_price, thumb_sm_url)
+                VALUES {_values_clause(len(chunk), 11)}
                 ON CONFLICT(source, source_id) DO UPDATE SET
                     name          = excluded.name,
                     category      = excluded.category,
                     thumbnail_url = COALESCE(excluded.thumbnail_url, parts.thumbnail_url),
+                    thumb_sm_url  = COALESCE(excluded.thumb_sm_url, parts.thumb_sm_url),
                     specs         = excluded.specs,
                     name_norm     = excluded.name_norm,
                     is_active     = 1,
@@ -1265,7 +1271,8 @@ class Database(AccountsMixin):
             SELECT p.id, p.source, p.name, p.category, p.url, p.thumbnail_url,
                    p.specs, p.last_seen_at, p.latest_price, p.is_active,
                    json_extract(p.specs, '$.condition'),
-                   d.overview, d.highlights, d.specs, p.held_since IS NOT NULL
+                   d.overview, d.highlights, d.specs, p.held_since IS NOT NULL,
+                   p.thumb_sm_url
             FROM parts p
             LEFT JOIN part_details d ON d.part_id = p.id
             WHERE p.id = ?
@@ -1278,7 +1285,7 @@ class Database(AccountsMixin):
             "id": r[0], "source": r[1], "name": r[2], "category": r[3], "url": r[4],
             "thumbnail_url": r[5], "specs": json.loads(r[6]) if r[6] else None,
             "last_seen_at": r[7], "price_pkr": r[8], "is_active": bool(r[9]),
-            "condition": r[10], "stale": bool(r[14]),
+            "condition": r[10], "stale": bool(r[14]), "thumb_sm_url": r[15],
             "details": {
                 "overview": r[11],
                 "highlights": json.loads(r[12]) if r[12] else [],
@@ -1793,7 +1800,7 @@ class Database(AccountsMixin):
         specs_col = "p.specs," if include_specs else ""
         rows = self._conn.execute(
             f"""
-            SELECT p.id, p.source, p.name, p.category, p.url, p.thumbnail_url,
+            SELECT p.id, p.source, p.name, p.category, p.url, p.thumbnail_url, p.thumb_sm_url,
                    {specs_col} p.last_seen_at, p.latest_price AS price_pkr,
                    json_extract(p.specs, '$.condition') AS condition,
                    p.held_since IS NOT NULL AS stale
@@ -2239,6 +2246,7 @@ class Database(AccountsMixin):
             """
             SELECT json_extract(p.specs, '$.model') AS model,
                    p.thumbnail_url                  AS thumbnail_url,
+                   p.thumb_sm_url                   AS thumb_sm_url,
                    MIN(p.latest_price)              AS _min
             FROM parts p
             WHERE p.category = ?
@@ -2250,9 +2258,10 @@ class Database(AccountsMixin):
             """,
             (category,),
         ).fetchall()
-        thumbs = {r["model"]: r["thumbnail_url"] for r in rows}
+        # Bare columns beside MIN(): SQLite takes both from the cheapest row.
+        thumbs = {r["model"]: (r["thumbnail_url"], r["thumb_sm_url"]) for r in rows}
         for g in groups:
-            g["thumbnail_url"] = thumbs.get(g["group_key"])
+            g["thumbnail_url"], g["thumb_sm_url"] = thumbs.get(g["group_key"], (None, None))
 
     def get_shared_build(self, code: str) -> Optional[dict]:
         """
@@ -2293,7 +2302,7 @@ class Database(AccountsMixin):
         Returns:
             dict of {slot: part_dict} or None if code not found.
             part_dict includes: id, source, name, category, url, thumbnail_url,
-            specs, price_pkr, is_active, delisted_at, stale, price_at_share, qty
+            thumb_sm_url, specs, price_pkr, is_active, delisted_at, stale, price_at_share, qty
         """
         slot_data = self.get_shared_build(code)
         if slot_data is None:
@@ -2325,7 +2334,7 @@ class Database(AccountsMixin):
         placeholders = ",".join("?" * len(id_to_slot))
         rows = self._conn.execute(
             f"""
-            SELECT p.id, p.source, p.name, p.category, p.url, p.thumbnail_url, p.specs,
+            SELECT p.id, p.source, p.name, p.category, p.url, p.thumbnail_url, p.thumb_sm_url, p.specs,
                    p.latest_price AS price_pkr, p.is_active, p.delisted_at,
                    p.held_since IS NOT NULL AS stale
             FROM parts p
@@ -2385,7 +2394,7 @@ class Database(AccountsMixin):
         """
         Upsert a list of scraped prebuilt PCs.
         Each dict must have: name, url, source, scraped_at, price_pkr (int|None),
-        thumbnail_url (str|None), components (dict|None).
+        thumbnail_url (str|None), components (dict|None); optional thumb_sm_url.
         Returns number of rows upserted.
         """
         upserted = 0
@@ -2405,11 +2414,12 @@ class Database(AccountsMixin):
             row = cur.execute(
                 """
                 INSERT INTO prebuilts (source, source_id, name, url, thumbnail_url, price_pkr, components,
-                                       name_norm, scraped_at, is_active, last_seen_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+                                       name_norm, scraped_at, is_active, last_seen_at, thumb_sm_url)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
                 ON CONFLICT(source, source_id) DO UPDATE SET
                     name          = excluded.name,
                     thumbnail_url = COALESCE(excluded.thumbnail_url, prebuilts.thumbnail_url),
+                    thumb_sm_url  = COALESCE(excluded.thumb_sm_url, prebuilts.thumb_sm_url),
                     price_pkr     = excluded.price_pkr,
                     components    = COALESCE(excluded.components, prebuilts.components),
                     name_norm     = excluded.name_norm,
@@ -2425,6 +2435,7 @@ class Database(AccountsMixin):
                     p["source"], source_id, p["name"], p["url"],
                     p.get("thumbnail_url"), p.get("price_pkr"),
                     components_json, normalize_name(p["name"]), p["scraped_at"], p["scraped_at"],
+                    p.get("thumb_sm_url"),
                 ),
             ).fetchone()
             seen_ids.setdefault(p["source"], set()).add(row["id"])
@@ -2495,8 +2506,8 @@ class Database(AccountsMixin):
 
         rows = self._conn.execute(
             f"""
-            SELECT id, source, source_id, name, url, thumbnail_url, price_pkr, components, scraped_at,
-                   held_since IS NOT NULL AS stale
+            SELECT id, source, source_id, name, url, thumbnail_url, thumb_sm_url, price_pkr, components,
+                   scraped_at, held_since IS NOT NULL AS stale
             FROM prebuilts {where} {order}
             LIMIT ? OFFSET ?
             """,

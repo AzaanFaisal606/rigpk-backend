@@ -210,7 +210,9 @@ def _with_current(db: Database, builds: list[dict]) -> list[dict]:
         for it in b["items"]:
             part = parts.get(it["part_id"])
             site = _site(part, runs.get(part["source"]) if part else None)
-            items.append({**it, "current": _current(it, site), "site": site})
+            # thumb_sm_url comes from the live row: the stored snapshot predates it.
+            thumb_sm = part.get("thumb_sm_url") if part else it.get("thumb_sm_url")
+            items.append({**it, "thumb_sm_url": thumb_sm, "current": _current(it, site), "site": site})
         b["items"] = items
     return builds
 

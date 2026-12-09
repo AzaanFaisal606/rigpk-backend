@@ -9,6 +9,7 @@ Output schema per item:
         "source":        str,
         "scraped_at":    str,         # ISO 8601 UTC
         "thumbnail_url": str | None,
+        "thumb_sm_url":  str | None,  # ~180px variant for list cards (scrapers/thumbs.py)
         "components":    dict | None, # {"cpu": ..., "gpu": ..., "ram": ..., ...}
     }
 """

@@ -25,6 +25,7 @@ from typing import Optional
 from scrapers.catalog import CatalogScraper
 from scrapers.details.parse import shopify_raw
 from scrapers.listing_scraper import run_listing_cli
+from scrapers.thumbs import shopify_width
 
 SOURCE = "pakbyte.pk"
 BASE = "https://www.pakbyte.pk"
@@ -75,6 +76,7 @@ class PakByteScraper(CatalogScraper):
             return None
         images = item.get("images") or []
         src = images[0].get("src") if images else None
+        thumb = _SHOPIFY_CDN_RE.sub(f"{BASE}/cdn/shop/", src) if src else None
         return {
             "name": name,
             "price_pkr": price,
@@ -85,7 +87,9 @@ class PakByteScraper(CatalogScraper):
             "category": "",         # filled in by the run_all wrapper
             "source": SOURCE,
             "scraped_at": self.now(),
-            "thumbnail_url": _SHOPIFY_CDN_RE.sub(f"{BASE}/cdn/shop/", src) if src else None,
+            "thumbnail_url": thumb,
+            # The CDN resizes on `width`: ~10 KB instead of ~40-120 KB.
+            "thumb_sm_url": shopify_width(thumb),
             "details_raw": shopify_raw(item, SOURCE),
         }
 

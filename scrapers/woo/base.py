@@ -24,6 +24,7 @@ from typing import Optional
 
 from scrapers.catalog import CatalogScraper
 from scrapers.details.parse import woo_raw
+from scrapers.thumbs import small_variant
 
 
 class WooStoreScraper(CatalogScraper):
@@ -57,6 +58,8 @@ class WooStoreScraper(CatalogScraper):
             return None
         images = item.get("images") or []
         thumbnail = images[0].get(self.THUMB_KEY) if images else None
+        # ~180w size for list views; None when it's no smaller than the thumbnail.
+        thumb_sm = small_variant(images[0].get("srcset"), thumbnail) if thumbnail else None
         return {
             "name": name,
             "price_pkr": price,
@@ -65,6 +68,7 @@ class WooStoreScraper(CatalogScraper):
             "source": self.SOURCE,
             "scraped_at": self.now(),
             "thumbnail_url": thumbnail or None,
+            "thumb_sm_url": thumb_sm,
             "details_raw": woo_raw(item, self.SOURCE),
         }
 

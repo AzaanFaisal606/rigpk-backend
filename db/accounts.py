@@ -187,7 +187,7 @@ class AccountsMixin:
         """
         rows = self._conn.execute(
             """
-            SELECT p.id, p.source, p.name, p.category, p.url, p.thumbnail_url,
+            SELECT p.id, p.source, p.name, p.category, p.url, p.thumbnail_url, p.thumb_sm_url,
                    p.last_seen_at, p.latest_price AS price_pkr,
                    json_extract(p.specs, '$.condition') AS condition,
                    p.is_active, p.held_since IS NOT NULL AS stale,
@@ -257,7 +257,7 @@ class AccountsMixin:
     def get_parts_for_items(self, part_ids: list[int]) -> dict[int, dict]:
         """Parts by primary key for build items. Unknown ids are absent."""
         return self._parts_by_id(
-            "id, source, url, name, category, thumbnail_url, latest_price, "
+            "id, source, url, name, category, thumbnail_url, thumb_sm_url, latest_price, "
             "is_active, last_seen_at, delisted_at", part_ids)
 
     def get_builder_parts(self, part_ids: list[int]) -> dict[int, dict]:
@@ -266,7 +266,7 @@ class AccountsMixin:
         only. Deliberately not filtered on is_active or price.
         """
         out = self._parts_by_id(
-            "id, source, name, category, url, thumbnail_url, latest_price AS price_pkr, "
+            "id, source, name, category, url, thumbnail_url, thumb_sm_url, latest_price AS price_pkr, "
             "specs, is_active", part_ids)
         for d in out.values():
             try:

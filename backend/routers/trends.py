@@ -33,6 +33,7 @@ class TrendGroup(BaseModel):
     low_price: Optional[int] = None
     high_price: Optional[int] = None
     thumbnail_url: Optional[str] = None
+    thumb_sm_url: Optional[str] = None
     series: list[TrendPoint]
 
 
@@ -88,6 +89,7 @@ def list_trend_groups(category: str = Query(...), db: Database = Depends(get_dat
             low_price=g.get("low_price"),
             high_price=g.get("high_price"),
             thumbnail_url=g.get("thumbnail_url"),
+            thumb_sm_url=g.get("thumb_sm_url"),
             series=by_group[g["group_key"]],
         )
         for g in groups
