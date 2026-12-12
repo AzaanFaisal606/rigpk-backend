@@ -150,7 +150,7 @@ def post(webhook: str, embed: dict) -> None:
     req = urllib.request.Request(
         webhook,
         data=payload,
-        headers={"Content-Type": "application/json", "User-Agent": "RigPK-PriceBot/1.0"},
+        headers={"Content-Type": "application/json", "User-Agent": "RigPK/1.0"},
         method="POST",
     )
     with urllib.request.urlopen(req, timeout=30) as resp:

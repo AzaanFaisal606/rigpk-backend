@@ -197,7 +197,11 @@ class BaseScraper(ABC):
     # get a blanket 429; a plain non-browser UA is served normally. Verified
     # 2026-07-21 by alternating UAs against one URL in the same second:
     # Chrome UA -> 429, this UA -> 200, repeatably. See docs/scraper-solutions.md.
-    USER_AGENT = "RigPK-PriceBot/1.0 (+https://github.com/AzaanFaisal606/rigpk-backend)"
+    #
+    # No "bot", "crawler" or "spider" in it: since 2026-12-11 the webx stores
+    # (junaid, czone) 403 any UA containing one of those words. Was
+    # "RigPK-PriceBot/1.0 (...)" until then.
+    USER_AGENT = "RigPK/1.0 (+https://github.com/AzaanFaisal606/rigpk-backend)"
 
     HEADERS = {
         "User-Agent": USER_AGENT,

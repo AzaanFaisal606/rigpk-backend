@@ -328,6 +328,8 @@ def test_user_agent_is_not_browser_like():
     assert "Mozilla" not in ua
     assert "Chrome" not in ua
     assert "RigPK" in ua
+    # webx (junaid, czone) 403s any UA with one of these words, since 2026-12-11.
+    assert not any(w in ua.lower() for w in ("bot", "crawl", "spider"))
 
 
 def test_last_headers_are_kept_from_a_success(monkeypatch):
