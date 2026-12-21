@@ -27,6 +27,20 @@ def test_extract_empty_page():
     assert raw == {"kind": "zah_page", "source": SRC, "highlights_html": "", "desc_html": ""}
 
 
+def test_extract_drops_embedded_images():
+    # zah pasted 6-10 MB base64 screenshots into some LG monitor descriptions;
+    # a batch of them outlasted Turso's transaction limit and no part got details
+    blob = "A" * 3_000_000
+    page = ('<div id="tab-pane-desc"><p>6K Nano IPS</p>'
+            f'<img alt="ports" src="data:image/png;base64,{blob}==">'
+            '<img src="https://zahcomputers.pk/a.jpg"><p>Thunderbolt 5</p></div>'
+            '<div id="tab-pane-specs"></div>')
+    desc = extract_zah_raw(page)["desc_html"]
+    assert len(desc) < 500 and "base64" not in desc
+    assert "6K Nano IPS" in desc and "Thunderbolt 5" in desc and 'alt="ports"' in desc
+    assert "https://zahcomputers.pk/a.jpg" in desc
+
+
 @pytest.fixture
 def db(tmp_path):
     d = Database(tmp_path / "t.db", allow_remote_migrations=False)

@@ -22,6 +22,9 @@ _LABEL_RE = re.compile(r">\s*Key Highlights\s*<", re.IGNORECASE)
 _LIST_TAG_RE = re.compile(r"<(/?)ul\b[^>]*>", re.IGNORECASE)
 _DESC_ID = 'id="tab-pane-desc"'
 _SPECS_ID = 'id="tab-pane-specs"'
+# Some descriptions embed 6-10 MB screenshots; a batch of them is too big for
+# Turso to take in one statement, and nothing downstream uses them.
+_DATA_URI_RE = re.compile(r"data:[\w/+.-]+;base64,[A-Za-z0-9+/=]+")
 
 
 def _highlights_html(page: str) -> str:
@@ -68,8 +71,8 @@ def extract_zah_raw(page_html: str) -> dict:
     return {
         "kind": "zah_page",
         "source": SOURCE,
-        "highlights_html": _highlights_html(page_html),
-        "desc_html": _desc_html(page_html),
+        "highlights_html": _DATA_URI_RE.sub("", _highlights_html(page_html)),
+        "desc_html": _DATA_URI_RE.sub("", _desc_html(page_html)),
     }
 
 
