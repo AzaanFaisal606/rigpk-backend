@@ -1,6 +1,9 @@
 from __future__ import annotations
+import logging
+import threading
+import time
 from typing import Optional
-from fastapi import APIRouter, HTTPException, Query, Depends
+from fastapi import APIRouter, HTTPException, Query, Depends, Response
 from pydantic import BaseModel
 
 from db.database import Database
@@ -8,6 +11,7 @@ from backend.deps import get_database
 from backend.constants import VALID_CATEGORIES
 
 router = APIRouter(prefix="/api/trends")
+logger = logging.getLogger(__name__)
 
 # Categories that have trend data (model axis for gpu/cpu, spec axis for ram).
 _TREND_CATEGORIES = {"gpu", "cpu", "ram"}
@@ -96,6 +100,78 @@ def list_trend_groups(category: str = Query(...), db: Database = Depends(get_dat
         if by_group.get(g["group_key"])
     ]
     return TrendGroupsResponse(category=category, groups=out)
+
+
+class ModelLast(BaseModel):
+    date: str
+    price_pkr: int
+    source: str
+    thumbnail_url: Optional[str] = None
+    thumb_sm_url: Optional[str] = None
+
+
+class ModelLows(BaseModel):
+    model: str
+    vram: Optional[str] = None
+    # [scrape date, lowest price], oldest first.
+    points: list[tuple[str, int]]
+    # All-time, so "lowest seen" stays true once `points` drops its oldest dates.
+    first: tuple[str, int]
+    low: tuple[str, int]
+    high: tuple[str, int]
+    last: ModelLast
+
+
+class ModelLowsResponse(BaseModel):
+    category: str
+    # Every scrape date in the window, so a gap in `points` reads as "not listed".
+    dates: list[str]
+    groups: list[ModelLows]
+
+
+# One read covers a category's whole price_log slice (~35k row reads), so it is
+# kept in-process, out of reach of cache-busting query strings. Keyed on the
+# newest scrape stamp: the site refreshes its pages once, right after a scrape,
+# and must not be handed the numbers from before it.
+_LOWS_CATEGORIES = {"gpu", "cpu"}
+# Short, because a read that lands between a scrape's price write and its sweep
+# still counts the listings about to be delisted.
+_LOWS_TTL_SECONDS = 600
+_lows_cache: dict[str, tuple[str | None, float, dict]] = {}
+# After a scrape many model pages rebuild at once and all ask for this. One
+# reads the database, the rest wait here for its answer.
+_lows_lock = threading.Lock()
+
+
+def reset_lows_cache() -> None:
+    """For tests: the cache is process-wide by design."""
+    _lows_cache.clear()
+
+
+@router.get("/lows", response_model=ModelLowsResponse)
+def list_model_lows(
+    response: Response, category: str = Query(...), db: Database = Depends(get_database),
+):
+    """
+    Lowest listed price per scrape date for every GPU or CPU model, and the last
+    listing seen of each: the model pages' chart and "last seen" price.
+    """
+    if category not in _LOWS_CATEGORIES:
+        raise HTTPException(status_code=400, detail="category must be gpu or cpu")
+    stamp = db.latest_scrape_stamp()
+    with _lows_lock:
+        now = time.monotonic()
+        hit = _lows_cache.get(category)
+        if hit is None or hit[0] != stamp or now - hit[1] >= _LOWS_TTL_SECONDS:
+            try:
+                data = db.list_model_lows(category)
+            except RuntimeError:
+                logger.exception("model lows short read")
+                raise HTTPException(status_code=503, detail="price history temporarily unavailable")
+            hit = (stamp, now, {"category": category, **data})
+            _lows_cache[category] = hit
+    response.headers["Cache-Control"] = "public, max-age=300"
+    return hit[2]
 
 
 @router.get("", response_model=list[TrendPoint])

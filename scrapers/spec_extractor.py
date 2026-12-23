@@ -184,19 +184,22 @@ def _extract_socket(name: str) -> Optional[str]:
 
 
 _VRAM_GDDR_RE = re.compile(r'(\d+)\s*GB\s+GDDR\d*', re.IGNORECASE)
-_VRAM_FALLBACK_RE = re.compile(r'\b(\d+)\s*GB?\b', re.IGNORECASE)   # "8GB", "EAGLE 8G"
-_VALID_VRAM = {2, 4, 6, 8, 10, 12, 16, 20, 24, 32}
+_VRAM_GB_RE = re.compile(r'\b(\d+)\s*GB\b', re.IGNORECASE)            # "8GB"
+# "EAGLE 8G", but not the tail of a Sapphire SKU ("11350-04-20G" is an 8GB card).
+_VRAM_G_RE = re.compile(r'(?<!\d{2}-\d{2}-)\b(\d+)\s*G\b', re.IGNORECASE)
+_VALID_VRAM = {2, 3, 4, 6, 8, 10, 11, 12, 16, 20, 24, 32}
 
 
 def _extract_vram(name: str) -> Optional[str]:
     m = _VRAM_GDDR_RE.search(name)
     if m:
         return f"{m.group(1)}GB"
-    m = _VRAM_FALLBACK_RE.search(name)
-    if m:
-        gb = int(m.group(1))
-        if gb in _VALID_VRAM:
-            return f"{gb}GB"
+    # A spelled-out "GB" is the memory; a bare "G" only when there is none.
+    for rx in (_VRAM_GB_RE, _VRAM_G_RE):
+        for m in rx.finditer(name):
+            gb = int(m.group(1))
+            if gb in _VALID_VRAM:
+                return f"{gb}GB"
     return None
 
 
@@ -248,10 +251,10 @@ _GPU_NVIDIA_RE = re.compile(
     r'\b(RTX|GTX)\s*™?\s*(\d{4})\s*(Ti\s*Super|Ti|Super)?',
     re.IGNORECASE,
 )
-# AMD Radeon: RX + 3-4 digit number + optional XTX/XT/GRE.
-_GPU_AMD_RE = re.compile(r'\bRX\s*(\d{3,4})\s*(XTX|XT|GRE)?', re.IGNORECASE)
+# AMD Radeon: RX + 3-5 digit number + optional XTX/XT/GRE.
+_GPU_AMD_RE = re.compile(r'\bRX\s*(\d{3,5})\s*(XTX|XT|GRE)?', re.IGNORECASE)
 # Intel Arc: "Arc A770", "Arc B580".
-_GPU_ARC_RE = re.compile(r'\bArc\s+([AB]\d{3})\b', re.IGNORECASE)
+_GPU_ARC_RE = re.compile(r'\bArc\s+([A-D]\d{3})\b', re.IGNORECASE)
 
 
 def _norm_gpu_suffix(suffix: Optional[str]) -> str:
@@ -332,13 +335,18 @@ _CPU_MODELS = frozenset({
     "i7-10700", "i5-10400F", "i3-10100F",
 })
 
+# Words some stores put between the tier and the number: "Core Ultra 5 Desktop
+# Processor 245K", "i7 processor 14700KF".
+_CPU_FILLER = r'(?:(?:Desktop|Processor|CPU)\s+)*'
+
 # Intel Core (legacy naming): i3/i5/i7/i9 + 4-5 digit number + optional letter suffix.
 #   Handles "i5-12400F", "i5 14600K", "Core i7-14700K".
-_CPU_INTEL_RE = re.compile(r'\bi([3579])[\s-]?(\d{4,5})([A-Z]{1,2})?\b', re.IGNORECASE)
+_CPU_INTEL_RE = re.compile(r'\bi([3579])[\s-]?' + _CPU_FILLER + r'(\d{4,5})([A-Z]{1,2})?\b', re.IGNORECASE)
 # Intel Core Ultra 200S: "Core Ultra 9 285K", "Ultra 5 245KF".
-_CPU_ULTRA_RE = re.compile(r'\bUltra\s+([579])\s+(\d{3})(KF|K)?\b', re.IGNORECASE)
-# AMD Ryzen: "Ryzen 5 5600X", "Ryzen 7 7800X3D", "Ryzen 9 9950X3D".
-_CPU_AMD_RE = re.compile(r'\bRyzen\s+([3579])\s+(\d{3,4})([A-Z0-9]{0,3})?\b', re.IGNORECASE)
+_CPU_ULTRA_RE = re.compile(r'\bUltra\s+([3579])\s+' + _CPU_FILLER + r'(\d{3})(KF|K)?\b', re.IGNORECASE)
+# AMD Ryzen: "Ryzen 5 5600X", "Ryzen 7 7800X3D", "Ryzen 7 9800X 3D".
+_CPU_AMD_RE = re.compile(
+    r'\bRyzen\s+([3579])\s+' + _CPU_FILLER + r'(\d{3,5})(X\s?3D|[A-Z0-9]{0,3})\b', re.IGNORECASE)
 
 
 def _extract_cpu_model(name: str) -> Optional[str]:
@@ -355,7 +363,7 @@ def _extract_cpu_model(name: str) -> Optional[str]:
 
     m = _CPU_AMD_RE.search(name)
     if m:
-        candidates.append(f"Ryzen {m.group(1)} {m.group(2)}{(m.group(3) or '').upper()}")
+        candidates.append(f"Ryzen {m.group(1)} {m.group(2)}{(m.group(3) or '').upper().replace(' ', '')}")
 
     for c in candidates:
         if c in _CPU_MODELS:

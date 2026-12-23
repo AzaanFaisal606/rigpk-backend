@@ -157,6 +157,11 @@ def _next_day(date: str) -> str:
     ).strftime("%Y-%m-%d")
 
 
+def _days_between(a: str, b: str) -> int:
+    """Whole days from YYYY-MM-DD `a` to `b`."""
+    return (datetime.strptime(b, "%Y-%m-%d") - datetime.strptime(a, "%Y-%m-%d")).days
+
+
 def _slug(url: str) -> str:
     """
     Stable per-product id derived from its URL.
@@ -2233,6 +2238,138 @@ class Database(AccountsMixin):
         if group_type == "model":
             self._attach_model_thumbnails(category, groups)
         return groups
+
+    # A listing back within this many days, or after missing a single scrape,
+    # was never really gone (a blocked store, a partial run), so its price is
+    # carried across the gap. Anything longer was delisted, then relisted.
+    _LOWS_CARRY_DAYS = 14
+    # Scrape dates the lowest-price line goes back over: a year of weekly runs.
+    _LOWS_MAX_DATES = 52
+    # Parts per price_log page, so no response nears Turso's silent size cliff.
+    _LOWS_PARTS_PAGE = 600
+
+    def list_model_lows(self, category: str) -> dict:
+        """
+        Lowest listed price per scrape date for every (model, vram) in a
+        category, used and refurbished listings included, plus the last listing
+        seen. Unlike price_trends this is the real cheapest price, needs only
+        one listing, and still answers for a model nobody stocks any more.
+
+        {"dates": [...], "groups": [{"model", "vram", "points": [[date, low]],
+         "first", "low", "high": [date, price] over all time, not just the window,
+         "last": {"date", "price_pkr", "source", "thumbnail_url", "thumb_sm_url"}}]}
+
+        Reads the category's whole price_log slice (~15k rows, twice with the
+        COUNT), so callers must cache it. Raises on a short read.
+        """
+        parts = [dict(r) for r in self._conn.execute(
+            """
+            SELECT p.id, p.source, p.is_active, p.latest_price,
+                   p.thumbnail_url, p.thumb_sm_url,
+                   json_extract(p.specs, '$.model') AS model,
+                   json_extract(p.specs, '$.vram')  AS vram
+            FROM parts p
+            WHERE p.category = ? AND json_extract(p.specs, '$.model') IS NOT NULL
+            ORDER BY p.id
+            """,
+            (category,),
+        ).fetchall()]
+
+        seen: dict[int, dict[str, Optional[int]]] = {}
+        read = 0
+        for page in _chunks(parts, self._LOWS_PARTS_PAGE):
+            marks = ",".join("?" for _ in page)
+            ids = [p["id"] for p in page]
+            # One row per part, its log packed into a string, so few pages (each
+            # a round trip on the API's only DB thread) cover a category.
+            rows = self._conn.execute(
+                f"""
+                SELECT part_id,
+                       group_concat(scraped_at || '=' || COALESCE(price_pkr, ''), '|') AS log
+                FROM price_log WHERE part_id IN ({marks}) GROUP BY part_id
+                """, ids,
+            ).fetchall()
+            for r in rows:
+                # Sorted by time, so the last row of a date wins.
+                entries = sorted(r["log"].split("|"))
+                read += len(entries)
+                by_date = seen.setdefault(r["part_id"], {})
+                for entry in entries:
+                    stamp, price = entry.split("=")
+                    by_date[stamp[:10]] = int(price) if price else None
+        expected = self._conn.execute(
+            """
+            SELECT COUNT(*) AS c FROM price_log WHERE part_id IN (
+                SELECT p.id FROM parts p
+                WHERE p.category = ? AND json_extract(p.specs, '$.model') IS NOT NULL
+            )
+            """,
+            (category,),
+        ).fetchone()["c"]
+        # An empty category is fine; an empty read of one that has parts is not.
+        if read != expected or (parts and not read):
+            raise RuntimeError(f"model lows short read: {read} of {expected}")
+
+        dates = sorted({d for by_date in seen.values() for d in by_date})
+        lows: dict[tuple[str, Optional[str]], dict[str, tuple[int, dict]]] = {}
+        for p in parts:
+            by_date = seen.get(p["id"])
+            if not by_date:
+                continue
+            best = lows.setdefault((p["model"], p["vram"]), {})
+            in_stock = bool(p["is_active"]) and p["latest_price"] is not None
+            for d, price in self._listed_prices(by_date, dates, in_stock):
+                if d not in best or price < best[d][0]:
+                    best[d] = (price, p)
+
+        window = set(dates[-self._LOWS_MAX_DATES:])
+        groups = []
+        for (model, vram), best in sorted(lows.items(), key=lambda kv: (kv[0][0], kv[0][1] or "")):
+            if not best:
+                continue
+            last_date = max(best)
+            price, part = best[last_date]
+            ordered = [[d, best[d][0]] for d in sorted(best)]
+            newest_first = ordered[::-1]
+            groups.append({
+                "model": model,
+                "vram": vram,
+                "points": [p for p in ordered if p[0] in window],
+                # Ties go to the most recent date.
+                "first": ordered[0],
+                "low": min(newest_first, key=lambda p: p[1]),
+                "high": max(newest_first, key=lambda p: p[1]),
+                "last": {
+                    "date": last_date,
+                    "price_pkr": price,
+                    "source": part["source"],
+                    "thumbnail_url": part["thumbnail_url"],
+                    "thumb_sm_url": part["thumb_sm_url"],
+                },
+            })
+        return {"dates": [d for d in dates if d in window], "groups": groups}
+
+    @classmethod
+    def _listed_prices(cls, by_date: dict, dates: list[str], in_stock: bool):
+        """(date, price) for each scrape date one listing was up, short gaps filled."""
+        own = sorted(by_date)
+        following = dict(zip(own, own[1:]))
+        order = {d: i for i, d in enumerate(dates)}
+        prev = None
+        for d in dates:
+            if d in by_date:
+                prev = d
+            if prev is None or by_date[prev] is None:
+                continue
+            if d != prev:
+                nxt = following.get(prev)
+                if nxt is None:
+                    if not in_stock:
+                        return
+                elif (_days_between(prev, nxt) > cls._LOWS_CARRY_DAYS
+                      and order[nxt] - order[prev] > 2):
+                    continue
+            yield d, int(by_date[prev])
 
     def _attach_model_thumbnails(self, category: str, groups: list[dict]) -> None:
         """

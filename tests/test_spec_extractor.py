@@ -721,3 +721,54 @@ def test_monitor_specs(name, expected):
 
 def test_monitor_brand_never_falls_back_to_gpu_vendor():
     assert "brand" not in extract_specs("Generic 27 inch 165Hz FreeSync AMD Monitor", "monitor")
+
+
+# --- names as stores really write them, and model names still to come ---
+
+import pytest  # noqa: E402
+
+from scrapers.spec_extractor import (  # noqa: E402
+    _CPU_AMD_RE, _CPU_MODELS, _CPU_ULTRA_RE, _GPU_AMD_RE, _GPU_ARC_RE, _GPU_MODELS,
+)
+
+
+@pytest.mark.parametrize("name, model", [
+    ("Intel Core Ultra 5 Desktop Processor 245K, 14 Cores 14 Threads", "Ultra 5 245K"),
+    ("Intel Core Ultra 5 Processor 245KF Desktop Processor, 14 Cores", "Ultra 5 245KF"),
+    ("Intel Core Ultra 5 Processor 250K Plus, 18 Cores 18 Threads", "Ultra 5 250K"),
+    ("Intel® Core™ i7 processor 14700KF 33M Cache, up to 5.60 GHz", "i7-14700KF"),
+    ("Intel® CoreTM i7 processor 14700 (33M Cache, up to 5.40 GHz)", "i7-14700"),
+    ("AMD Ryzen 7 9800X 3D Processor", "Ryzen 7 9800X3D"),
+])
+def test_cpu_model_with_words_in_the_way(name, model):
+    assert extract_specs(name, "cpu")["model"] == model
+
+
+def test_a_different_chip_is_not_taken_for_its_neighbour():
+    assert "model" not in extract_specs("AMD Ryzen 9 9950X3D2 Dual Edition 16-Core", "cpu")
+    assert "model" not in extract_specs("Intel Core i9-12900KS (12th Gen)", "cpu")
+
+
+@pytest.mark.parametrize("name, vram", [
+    ("SAPPHIRE 11350-04-20G PULSE AMD Radeon RX 9060 XT OC 8GB Gaming Graphics Card", "8GB"),
+    ("SAPPHIRE 11349-02-20G PURE AMD Radeon RX 9070 OC 16GB", "16GB"),
+    ("ZOTAC GeForce® GTX 1060 3GB used", "3GB"),
+    ("Gigabyte RTX 4060 EAGLE 8G", "8GB"),
+    ("MSI RTX 3060 VENTUS 2X 12G OC", "12GB"),
+])
+def test_vram_is_the_memory_not_the_sku(name, vram):
+    assert extract_specs(name, "gpu")["vram"] == vram
+
+
+@pytest.mark.parametrize("category, models", [("gpu", _GPU_MODELS), ("cpu", _CPU_MODELS)])
+def test_every_allowlisted_model_can_be_read_from_a_name(category, models):
+    """A new allowlist entry its regex can't match would be an empty page with no error."""
+    for m in models:
+        assert extract_specs(f"Brand {m} Thing", category).get("model") == m, m
+
+
+def test_next_generation_names_fit_the_patterns():
+    assert _GPU_AMD_RE.search("RX 10060 XT").groups() == ("10060", "XT")
+    assert _GPU_ARC_RE.search("Arc C580").group(1) == "C580"
+    assert _CPU_AMD_RE.search("Ryzen 5 10600X").groups() == ("5", "10600", "X")
+    assert _CPU_ULTRA_RE.search("Core Ultra 3 345K").groups() == ("3", "345", "K")
