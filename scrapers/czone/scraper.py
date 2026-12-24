@@ -1,5 +1,5 @@
 """
-czone.com.pk — webx.pk platform (Nuxt SSR + JSON listing API), same as junaidtech.
+czone.com.pk — webx.pk platform (JSON API), same as junaidtech.
 
 czone moved to webx in late Oct 2026. The SSR listing pages still render, but
 `?page=N` now shifts the window by one product instead of one page, so the old
@@ -28,7 +28,7 @@ BASE = "https://www.czone.com.pk"
 # is skipped, never guessed.
 KEEP_STOCK = frozenset({"instock", "onorderonly"})
 
-# Category path (also the Nuxt `url-type-<path>` key) → our category key
+# Category path (GetURLType resolves it to webx's id) → our category key
 CATEGORIES: list[tuple[str, str]] = [
     ("/graphic-cards-pakistan-ppt.154.aspx",          "gpu"),
     ("/processors-pakistan-ppt.85.aspx",              "cpu"),

@@ -4,6 +4,7 @@ carries ~1,841 active products, so a short read must raise, never return.
 """
 import copy
 import json
+import urllib.parse
 
 import pytest
 
@@ -14,27 +15,35 @@ from scrapers.webx import API
 PATH = "/graphics-cards-gpu"
 
 
-def _ssr(item_id="3403011", token="tok", path=PATH):
-    """A minimal __NUXT_DATA__ page: arr[3] is the state, arr[4] holds the tokens."""
-    arr = ["", "", "", {f"url-type-{path}": 5}, {"tokens": 7}, {"item_id": 6}, item_id,
-           {"accessToken": 8}, token]
-    return f'<script type="application/json" id="__NUXT_DATA__">{json.dumps(arr)}</script>'
+INFO = {"status": "success", "tokens": {"accessToken": "tok"}}
 
 
-def _scraper(pages, ssr=None):
-    """pages: the API bodies in order (dict | Exception); the last one repeats."""
-    s, calls = JunaidTechScraper(), []
+def _page(**kw):
+    """GetURLType's reply for a live category."""
+    return {"status": "success", "data": {"pageType": "category", "itemID": "3403011",
+                                          "isActive": "1", "redirectURL": "", **kw}}
+
+
+def _scraper(pages, info=INFO, page=None):
+    """pages: the listing bodies in order (dict | Exception); the last one repeats."""
+    s, calls, urls = JunaidTechScraper(), [], []
 
     def fetch(url, headers=None, data=None, **_k):
-        if url != API:
-            return _ssr() if ssr is None else ssr
+        urls.append(url)
+        if "/Web/GetWebInfo?" in url:
+            assert "Authorization" not in headers, "a token is scoped to one store and expires"
+            return json.dumps(info)
+        assert headers["Authorization"] == "Bearer tok"
+        if "/Web/GetURLType?" in url:
+            return json.dumps(page or _page())
+        assert url == API
         calls.append(json.loads(data))
         body = pages[min(len(calls), len(pages)) - 1]
         if isinstance(body, Exception):
             raise body
         return json.dumps(body)
 
-    s.fetch, s.calls = fetch, calls
+    s.fetch, s.calls, s.urls = fetch, calls, urls
     return s
 
 
@@ -51,7 +60,7 @@ def items(load_details_fixture):
     return _make
 
 
-def test_pages_by_rows_received_with_the_ssr_category_id(items):
+def test_pages_by_rows_received_with_the_resolved_category_id(items):
     s = _scraper([_body(items(0, 100), 130), _body(items(100, 30), 130)])
     rows = s.scrape(PATH)
     assert len(rows) == 130
@@ -74,13 +83,24 @@ def test_a_truncated_listing_is_incomplete(items):
         s.scrape(PATH)
 
 
-@pytest.mark.parametrize("ssr, names", [
-    (_ssr(item_id="0"), "category id"),                 # an unknown path; id 0 lists the whole store
-    (_ssr(path="/something-else"), "category id"),
-    ("<html>no nuxt</html>", "token"),
+def test_never_touches_the_storefront(items):
+    """www.junaidtech.pk 403s GitHub's runners; the API host doesn't."""
+    s = _scraper([_body(items(0, 5), 5)])
+    s.scrape(PATH)
+    assert {urllib.parse.urlsplit(u).netloc for u in s.urls} == {"frontapi.mywebx.pk"}
+    assert "Domain=www.junaidtech.pk" in s.urls[0] and "URL=%2Fgraphics-cards-gpu" in s.urls[1]
+
+
+@pytest.mark.parametrize("kw, names", [
+    ({"page": _page(itemID="0")}, "category id"),       # id 0 lists the whole store
+    ({"page": _page(pageType=None, itemID=None, isActive=None)}, "category id"),    # unknown path
+    ({"page": _page(pageType="product")}, "category id"),
+    ({"page": _page(isActive="0")}, "category id"),
+    ({"info": {"status": "success", "tokens": None}}, "token"),
+    ({"info": {"status": "error", "message": "nope"}}, "nope"),
 ])
-def test_no_category_or_token_never_reaches_the_api(ssr, names):
-    s = _scraper([_body([], 0)], ssr=ssr)
+def test_no_category_or_token_never_reaches_the_listing(kw, names):
+    s = _scraper([_body([], 0)], **kw)
     with pytest.raises(ScrapeIncomplete, match=names):
         s.scrape(PATH)
     assert s.calls == []
