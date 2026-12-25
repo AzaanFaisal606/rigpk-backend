@@ -26,8 +26,8 @@ def test_render_yaml_declares_turso_vars():
     assert "TURSO_AUTH_TOKEN" in env
 
 
-def test_turso_secrets_are_not_committed():
+def test_secrets_are_declared_but_not_committed():
     env = _env_vars()
-    for key in ("TURSO_DATABASE_URL", "TURSO_AUTH_TOKEN"):
+    for key in ("TURSO_DATABASE_URL", "TURSO_AUTH_TOKEN", "BUILDS_CHECK_KEY"):
         assert env[key].get("sync") is False, f"{key} must use sync: false"
         assert "value" not in env[key], f"{key} must not carry a value in git"

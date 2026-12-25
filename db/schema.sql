@@ -330,3 +330,26 @@ CREATE TABLE IF NOT EXISTS bookmarks (
     created_at TEXT    NOT NULL,                  -- ISO 8601 UTC
     PRIMARY KEY (user_id, part_id)
 );
+
+-- ─────────────────────────────────────────────────────────────────────────────
+-- Agent builds (db/agent_builds.py): 12 curated builds, a new row per tier and
+-- weekly publish. Older rows stay as history. No FK to parts, as above.
+-- ─────────────────────────────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS agent_builds (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    tier            TEXT    NOT NULL,             -- "1440p-medium" (agent_builds/tiers.py)
+    is_current      INTEGER NOT NULL DEFAULT 1,   -- 1 = the build the site shows for this tier
+    published_at    TEXT    NOT NULL,             -- ISO 8601 UTC, one value per publish run
+    description     TEXT    NOT NULL,
+    items           TEXT    NOT NULL,             -- JSON array, same shape as saved_builds.items
+    swaps           TEXT    NOT NULL DEFAULT '[]', -- JSON: [{slot, reason, text, from}] against the build before it
+    summary         TEXT    NOT NULL DEFAULT '{}', -- JSON: gpu, cpu, their scores, ram_gb, ssd_gb
+    total_pkr       INTEGER NOT NULL,             -- total when published
+    checked_total   INTEGER NOT NULL,             -- total at the last live check
+    alert_total     INTEGER NOT NULL,             -- total the last price alert was measured from
+    status          TEXT    NOT NULL DEFAULT 'ok', -- 'ok' | 'sold_out' (a part is, at the last live check)
+    last_checked_at TEXT    DEFAULT NULL,         -- ISO 8601 UTC of the last check a store answered
+    UNIQUE (tier, published_at)
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_agent_builds_current ON agent_builds (tier) WHERE is_current = 1;

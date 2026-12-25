@@ -10,6 +10,8 @@ from backend.routers.builds import router as builds_router
 from backend.routers.prebuilts import router as prebuilts_router
 from backend.routers.trends import router as trends_router
 from backend.routers.me import router as me_router
+from backend.routers.agent_builds import router as agent_builds_router
+from backend.routers.internal import router as internal_router
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +58,8 @@ app.include_router(builds_router)
 app.include_router(prebuilts_router)
 app.include_router(trends_router)
 app.include_router(me_router)
+app.include_router(agent_builds_router)
+app.include_router(internal_router)
 
 # Weekly-changing data served with no cache headers means every visitor
 # re-fetches the whole catalogue and the CDN in front of Render cannot help.
@@ -66,6 +70,7 @@ _CACHE_RULES = (
     ("/api/search-index",  None),   # sets its own
     ("/api/parts",          900),
     ("/api/prebuilts",      900),
+    ("/api/agent-builds",   900),
     ("/api/stats",          300),
 )
 

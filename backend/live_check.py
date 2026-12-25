@@ -1,11 +1,12 @@
 """
 Live availability check for a saved build (POST /api/me/builds/{id}/check).
 
-run_build_check() asks each part's retailer through `scrapers.live` and writes
-each result into that build's items (`check`) plus `last_checked_at` and
-`check_count`. It never writes `parts` or `price_log`. The write merges into the
-items as they are by then, compare-and-swap, so a save or rename made while the
-retailers were being asked is kept.
+ask_stores() asks the retailers through `scrapers.live`, with the cache below.
+run_build_check() adds the user limits and writes each result into that build's
+items (`check`) plus `last_checked_at` and `check_count`. It never writes
+`parts` or `price_log`. The write merges into the items as they are by then,
+compare-and-swap, so a save or rename made while the retailers were being asked
+is kept.
 
 Limits and cache (numbers from the accounts spec):
 - one check per build per COOLDOWN_S, from the row's `last_checked_at`, so it
@@ -179,6 +180,38 @@ def _remember(results: dict[tuple[str, str], dict], t: float) -> None:
                 _cache[k] = (r, t)
 
 
+def ask_stores(items: list[dict], now: datetime, deadline: float | None = None) -> dict[tuple[str, str], dict]:
+    """
+    Live results for {part_id, source, url[, webx_id]} items, keyed by _key(item).
+    Shared by saved builds and the private endpoint (backend/routers/internal.py),
+    so both use one cache and one pacing per retailer. No limits of its own: the
+    caller decides who may ask. Blocks up to `deadline` (+grace).
+    """
+    t = now.timestamp()
+    found: dict[tuple[str, str], dict] = {}
+    to_ask: list[dict] = []
+    asked: set[tuple[str, str]] = set()
+    with _lock:
+        for it in items:
+            k = _key(it)
+            hit = _cached(k, t)
+            if hit is not None:
+                found[k] = hit
+            elif k not in asked:
+                asked.add(k)
+                req = {"part_id": it.get("part_id"), "source": it.get("source"), "url": it.get("url")}
+                if it.get("webx_id"):
+                    req["webx_id"] = it["webx_id"]
+                to_ask.append(req)
+
+    if to_ask:
+        results = check_parts(to_ask, deadline=CHECK_DEADLINE if deadline is None else deadline)
+        fresh = {_key(req): res for req, res in zip(to_ask, results)}
+        _remember(fresh, t)
+        found.update(fresh)
+    return found
+
+
 def _store_results(db: Database, user_id: str, build_id: int,
                    found: dict[tuple[str, str], dict], checked_at: str) -> dict:
     """
@@ -216,29 +249,7 @@ def run_build_check(db: Database, user_id: str, build_id: int) -> dict:
     now = _utcnow()
     _admit(user_id, build, now)
     try:
-        t = now.timestamp()
-        items = build["items"]
-        found: dict[tuple[str, str], dict] = {}
-        to_ask: list[dict] = []
-        asked: set[tuple[str, str]] = set()
-        with _lock:
-            for it in items:
-                k = _key(it)
-                hit = _cached(k, t)
-                if hit is not None:
-                    found[k] = hit
-                elif k not in asked:
-                    asked.add(k)
-                    req = {"part_id": it.get("part_id"), "source": it.get("source"), "url": it.get("url")}
-                    if it.get("webx_id"):
-                        req["webx_id"] = it["webx_id"]
-                    to_ask.append(req)
-
-        if to_ask:
-            fresh = {_key(req): res for req, res in zip(to_ask, check_parts(to_ask, deadline=CHECK_DEADLINE))}
-            _remember(fresh, t)
-            found.update(fresh)
-
+        found = ask_stores(build["items"], now)
         return _store_results(db, user_id, build_id, found, _iso(now))
     finally:
         with _lock:

@@ -14,3 +14,7 @@ services:
         sync: false
       - key: TURSO_AUTH_TOKEN
         sync: false
+      # Shared secret for POST /api/internal/live-check (the same value as the
+      # GitHub secret). Unset = that endpoint answers 404.
+      - key: BUILDS_CHECK_KEY
+        sync: false

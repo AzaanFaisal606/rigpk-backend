@@ -97,3 +97,12 @@ def test_main_tries_both_and_names_what_failed(monkeypatch, capsys, broken):
     errors = [line for line in capsys.readouterr().out.splitlines() if line.startswith("ERROR")]
     assert len(errors) == len(broken)
     assert all(f"'{tag}'" in line for tag, line in zip(broken, errors))
+
+
+def test_a_named_tag_is_the_only_one_refreshed(monkeypatch):
+    monkeypatch.setenv("VERCEL_TOKEN", "tok")
+    monkeypatch.setenv("VERCEL_TEAM_ID", "team_x")
+    calls = []
+    monkeypatch.setattr(rsc, "refresh", lambda token, team, project, action, tag: calls.append((action, tag)))
+    assert rsc.main(["--tag", "agent-builds"]) == 0
+    assert calls == [("invalidate-by-tags", "agent-builds")]

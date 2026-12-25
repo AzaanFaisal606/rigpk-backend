@@ -30,6 +30,7 @@ Marks the site's cached catalogue pages stale after a scrape (Vercel invalidate-
 `catalog`, matching `frontend/lib/catalog-cache.ts`). Each page rebuilds once on its next visit
 and keeps serving the old copy meanwhile. `scrape.yml` and `rerun.yml` run it after every scrape;
 after a local scrape that wrote production data, run `python scripts/refresh_site_cache.py`.
+`--tag agent-builds` refreshes only the curated builds feed.
 Needs `VERCEL_TOKEN` and `VERCEL_TEAM_ID` (`.env` locally, GitHub secrets in CI). Exits 1 on
 failure; the workflows carry on and Discord shows a warning.
 

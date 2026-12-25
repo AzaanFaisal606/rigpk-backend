@@ -1,0 +1,298 @@
+name: Agent Builds
+
+# Picks and publishes the 12 builds. By hand only: it is the last step of the
+# weekly cleanup, once every store's prices are fresh. If nobody starts it, last
+# week's builds stay up.
+#
+# The job that reads retailer-written text can't write, and gets no secret but
+# its own token:
+#   menu     reads the database, writes the shortlist
+#   pick     the agent. Files and web search only
+#   check    judges the picks: rules, then live stock and price through Render
+#   retry    the agent once more, only if something failed, with the errors
+#   publish  the only writer. Judges the picks again from scratch
+#   report   instead of publish on a dry run: prints the result, writes nothing
+#
+# heal.yml watches other workflows by name and not this one: a failure here must
+# not start a scraper diagnosis.
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Do everything but publish: no database write, no Discord, no cache refresh"
+        required: false
+        type: boolean
+        default: false
+
+# Shared with builds_check.yml: both write the same rows.
+concurrency:
+  group: agent-builds
+  cancel-in-progress: false
+
+# Each job asks for what it needs.
+permissions: {}
+
+jobs:
+  menu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      # The code only ever SELECTs here. With TURSO_READONLY_TOKEN set, the
+      # database enforces it too.
+      - name: Build the menu
+        env:
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_READONLY_TOKEN || secrets.TURSO_AUTH_TOKEN }}
+        run: python -m agent_builds menu
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: builds-brief
+          path: builds_run/agent
+          if-no-files-found: error
+          overwrite: true
+      # Kept apart from the brief: the check trusts it.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: builds-snapshot
+          path: builds_run/snapshot.json
+          if-no-files-found: error
+          overwrite: true
+
+  pick:
+    needs: menu
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    permissions:
+      contents: read
+    steps:
+      # Only the action itself: no code or docs lie around for the agent to read.
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/actions/pick-builds
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: builds-brief
+          path: builds_run/agent
+      - name: Pick the builds
+        timeout-minutes: 40
+        uses: ./.github/actions/pick-builds
+        with:
+          oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+      # Also after a timeout: a first version written early may be good enough.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: builds-picks-first
+          path: builds_run/agent/picks.json
+          if-no-files-found: warn
+          overwrite: true
+
+  check:
+    needs: [menu, pick]
+    if: ${{ !cancelled() && needs.menu.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      retry: ${{ steps.check.outputs.retry }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - uses: actions/download-artifact@v4
+        with:
+          name: builds-snapshot
+          path: builds_run
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: builds-picks-first
+          path: builds_run/agent
+
+      # Exits 1 when a build fails. That is what the retry is for, not a broken run.
+      - name: Check the picks
+        id: check
+        continue-on-error: true
+        env:
+          BUILDS_CHECK_KEY: ${{ secrets.BUILDS_CHECK_KEY }}
+        run: |
+          set -o pipefail
+          mkdir -p builds_run/agent
+          python -m agent_builds check --live render | tee check.txt
+
+      - name: Summary
+        if: always()
+        run: |
+          [ -s check.txt ] || exit 0
+          { echo "## First attempt"; echo '```'; head -c 60000 check.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: steps.check.outputs.retry == 'true'
+        with:
+          name: builds-errors
+          path: builds_run/agent/errors.md
+          if-no-files-found: error
+          overwrite: true
+
+  retry:
+    needs: check
+    if: ${{ !cancelled() && needs.check.outputs.retry == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/actions/pick-builds
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: builds-brief
+          path: builds_run/agent
+      - uses: actions/download-artifact@v4
+        with:
+          name: builds-errors
+          path: builds_run/agent
+      # Missing when the first attempt wrote nothing at all.
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: builds-picks-first
+          path: builds_run/agent
+      - name: Fix the picks
+        timeout-minutes: 30
+        uses: ./.github/actions/pick-builds
+        with:
+          oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: builds-picks-second
+          path: builds_run/agent/picks.json
+          if-no-files-found: warn
+          overwrite: true
+
+  # Runs whatever happened before it, so that a broken run is always reported.
+  publish:
+    needs: [menu, pick, check, retry]
+    if: ${{ !cancelled() && inputs.dry_run != true && vars.DEBUG_MODE != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: builds-picks-first
+          path: builds_run/first
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: builds-picks-second
+          path: builds_run/second
+
+      - name: Publish
+        id: publish
+        env:
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+          BUILDS_CHECK_KEY: ${{ secrets.BUILDS_CHECK_KEY }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: |
+          set -o pipefail
+          python -m agent_builds publish \
+            --picks builds_run/second/picks.json builds_run/first/picks.json | tee result.txt
+
+      - name: Summary
+        if: always()
+        run: |
+          [ -s result.txt ] || exit 0
+          { echo "## Published"; echo '```'; head -c 60000 result.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      # Only the builds feed, not the catalogue pages: each rebuilt page is a
+      # billed write.
+      - name: Refresh the builds feed
+        if: steps.publish.outputs.published > 0
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_TEAM_ID: ${{ secrets.VERCEL_TEAM_ID }}
+        run: python scripts/refresh_site_cache.py --tag agent-builds
+
+  report:
+    needs: [menu, pick, check, retry]
+    if: ${{ !cancelled() && needs.menu.result == 'success' && (inputs.dry_run == true || vars.DEBUG_MODE == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - uses: actions/download-artifact@v4
+        with:
+          name: builds-snapshot
+          path: builds_run
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: builds-picks-first
+          path: builds_run/first
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: builds-picks-second
+          path: builds_run/second
+      - name: Report only
+        env:
+          BUILDS_CHECK_KEY: ${{ secrets.BUILDS_CHECK_KEY }}
+        run: |
+          mkdir -p builds_run/agent
+          rc=0
+          python -m agent_builds check --live render \
+            --picks builds_run/second/picks.json builds_run/first/picks.json > result.txt || rc=$?
+          cat result.txt
+          { echo "## Dry run, nothing published"; echo '```'; head -c 60000 result.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit $rc

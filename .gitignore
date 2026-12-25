@@ -76,3 +76,6 @@ PPC.pre-filter-backup/
 
 # Scraper run logs
 logs/
+
+# Agent builds: menu, picks and snapshot of a local run
+/builds_run/

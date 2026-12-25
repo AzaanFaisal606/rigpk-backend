@@ -1,0 +1,68 @@
+name: Builds Check
+
+# Midweek look at the published builds: live stock and price, one build at a
+# time, asked through the API on Render so that one process paces every store.
+# It marks sold-out parts and new totals and tells Discord when it matters. It
+# never swaps a part. No builds yet = nothing to do, green.
+on:
+  schedule:
+    # 23:30 UTC on Sunday and Tuesday = 04:30 on Monday and Wednesday in Pakistan
+    # (UTC+5), when nobody is waiting behind us for the same store.
+    - cron: "30 23 * * 0,2"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Look only: no database write, no Discord, no cache refresh"
+        required: false
+        type: boolean
+        default: false
+
+# Shared with agent_builds.yml: both write the same rows.
+concurrency:
+  group: agent-builds
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+      BUILDS_CHECK_KEY: ${{ secrets.BUILDS_CHECK_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Look only
+        if: inputs.dry_run == true || vars.DEBUG_MODE == 'true'
+        env:
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_READONLY_TOKEN || secrets.TURSO_AUTH_TOKEN }}
+        run: python -m agent_builds midweek --dry-run
+
+      - name: Check the builds
+        id: check
+        if: inputs.dry_run != true && vars.DEBUG_MODE != 'true'
+        env:
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: python -m agent_builds midweek
+
+      # Only when something a visitor sees has changed. "Checked on" moves along
+      # with the next refresh anyway.
+      - name: Refresh the builds feed
+        if: steps.check.outputs.changed == 'true'
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_TEAM_ID: ${{ secrets.VERCEL_TEAM_ID }}
+        run: python scripts/refresh_site_cache.py --tag agent-builds

@@ -42,6 +42,7 @@ from scrapers import details as _details
 from scrapers.spec_extractor import extract_specs
 from db.tokenize import MAX_SEARCH_TOKENS, normalize_name, search_tokens  # noqa: F401
 from db.accounts import AccountsMixin, add_missing_account_columns
+from db.agent_builds import AgentBuildsMixin
 
 # Load repo-root .env (local dev) so TURSO_*/DB_PATH are available. override=False
 # so real environment vars (CI GitHub secrets, Render env) always win over .env.
@@ -632,7 +633,7 @@ class _NoCommitConnection:
         return self._wrapped.__exit__(*exc)
 
 
-class Database(AccountsMixin):
+class Database(AccountsMixin, AgentBuildsMixin):
     def __init__(
         self,
         path: str | Path | None = None,

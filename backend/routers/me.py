@@ -201,8 +201,11 @@ def _current(item: dict, site: Optional[dict]) -> Optional[dict]:
     return {"price_pkr": price, "in_stock": in_stock, "as_of": as_of, "from": source}
 
 
-def _with_current(db: Database, builds: list[dict]) -> list[dict]:
-    """Add `current` and `site` to every item, with one parts read for all the builds."""
+def with_current(db: Database, builds: list[dict]) -> list[dict]:
+    """
+    Add `current` and `site` to every item, with one parts read for all the builds.
+    Also used for agent builds (routers/agent_builds.py): same item shape.
+    """
     parts = db.get_parts_for_items([it["part_id"] for b in builds for it in b["items"]])
     runs = _last_ok_runs(db, {p["source"] for p in parts.values()})
     for b in builds:
@@ -218,7 +221,7 @@ def _with_current(db: Database, builds: list[dict]) -> list[dict]:
 
 
 def _detail(db: Database, build: dict) -> dict:
-    return _with_current(db, [build])[0]
+    return with_current(db, [build])[0]
 
 
 def _own_build(db: Database, user_id: str, build_id: int) -> dict:
@@ -232,7 +235,7 @@ def _own_build(db: Database, user_id: str, build_id: int) -> dict:
 
 @router.get("/builds")
 def list_builds(user_id: UserId, db: Db):
-    return {"builds": _with_current(db, db.list_saved_builds(user_id))}
+    return {"builds": with_current(db, db.list_saved_builds(user_id))}
 
 
 def _schedule_webx_ids(tasks: BackgroundTasks, db: Database, user_id: str, build: dict) -> None:
